@@ -1,0 +1,502 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type {
+  ActiveNav,
+  CategoryId,
+  ItemType,
+  VaultFolder,
+  VaultItem,
+  WorkspacePreferences,
+  WorkspaceState,
+} from '../types/vault';
+import { FOLDER_COLORS } from '../constants/categories';
+import { autoCategorize, deriveTitleFromText, inferItemType } from '../utils/categorize';
+import {
+  SYNC_CHANNEL_NAME,
+  createStarterState,
+  decodeShareHash,
+  generateId,
+  loadWorkspaceState,
+  saveWorkspaceState,
+} from '../utils/storage';
+
+export type SyncStatus = 'loading' | 'saving' | 'synced';
+
+export interface ToastMessage {
+  id: string;
+  text: string;
+  tone?: 'info' | 'success' | 'warning' | 'error';
+}
+
+export function useWorkspace() {
+  const [state, setState] = useState<WorkspaceState | null>(null);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('loading');
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const tabIdRef = useRef(generateId('tab'));
+  const channelRef = useRef<BroadcastChannel | null>(null);
+
+  const pushToast = useCallback((text: string, tone: ToastMessage['tone'] = 'info') => {
+    const id = generateId('toast');
+    setToasts((prev) => [...prev.slice(-3), { id, text, tone }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3200);
+  }, []);
+
+  // Apply theme class to <html>
+  useEffect(() => {
+    const theme = state?.prefs.theme || 'dark';
+    const root = document.documentElement;
+    if (theme === 'light') {
+      root.classList.remove('dark');
+      root.classList.add('light');
+    } else {
+      root.classList.remove('light');
+      root.classList.add('dark');
+    }
+  }, [state?.prefs.theme]);
+
+  // Initial load + #share= import + BroadcastChannel listener
+  useEffect(() => {
+    let active = true;
+
+    loadWorkspaceState().then((loaded) => {
+      if (!active) return;
+
+      // Check for #share= link in URL
+      if (window.location.hash.startsWith('#share=')) {
+        const decoded = decodeShareHash(window.location.hash) as {
+          type?: string;
+          item?: Partial<VaultItem>;
+        } | null;
+        if (decoded?.item && decoded.item.title) {
+          const now = Date.now();
+          const imported: VaultItem = {
+            id: generateId('item'),
+            title: decoded.item.title,
+            content: decoded.item.content || '',
+            type: (decoded.item.type as ItemType) || 'note',
+            category: (decoded.item.category as CategoryId) || 'Documents & Notes',
+            folderId: null,
+            tags: Array.isArray(decoded.item.tags) ? decoded.item.tags : ['shared'],
+            starred: false,
+            pinned: false,
+            trashed: false,
+            versions: [],
+            createdAt: now,
+            updatedAt: now,
+          };
+          loaded = {
+            ...loaded,
+            items: [imported, ...loaded.items],
+            lastSyncedAt: now,
+          };
+          saveWorkspaceState(loaded);
+          window.history.replaceState(null, '', window.location.pathname + window.location.search);
+          pushToast(`Imported shared item: "${imported.title}"`, 'success');
+        }
+      }
+
+      setState(loaded);
+      setSyncStatus('synced');
+    });
+
+    if (typeof BroadcastChannel !== 'undefined') {
+      const ch = new BroadcastChannel(SYNC_CHANNEL_NAME);
+      channelRef.current = ch;
+      ch.onmessage = (ev) => {
+        if (ev.data?.sender !== tabIdRef.current && ev.data?.state) {
+          setState(ev.data.state as WorkspaceState);
+          setSyncStatus('synced');
+        }
+      };
+    }
+
+    return () => {
+      active = false;
+      channelRef.current?.close();
+    };
+  }, [pushToast]);
+
+  // Core reactive mutator: updates React state, persists to IndexedDB/localStorage, and broadcasts live to other tabs
+  const commit = useCallback((updater: (prev: WorkspaceState) => WorkspaceState) => {
+    setSyncStatus('saving');
+    setState((prev) => {
+      const base = prev || createStarterState();
+      const next: WorkspaceState = {
+        ...updater(base),
+        lastSyncedAt: Date.now(),
+      };
+      saveWorkspaceState(next).then(() => {
+        setSyncStatus('synced');
+      });
+      try {
+        channelRef.current?.postMessage({ sender: tabIdRef.current, state: next });
+      } catch {
+        // ignore clone errors
+      }
+      return next;
+    });
+  }, []);
+
+  const updatePrefs = useCallback(
+    (patch: Partial<WorkspacePreferences>) => {
+      commit((prev) => ({
+        ...prev,
+        prefs: { ...prev.prefs, ...patch },
+      }));
+    },
+    [commit]
+  );
+
+  const createItem = useCallback(
+    (input: {
+      title?: string;
+      content: string;
+      type?: ItemType;
+      category?: CategoryId;
+      folderId?: string | null;
+      tags?: string[];
+      mimeType?: string;
+      fileName?: string;
+      fileSize?: number;
+      dataUrl?: string;
+      pinned?: boolean;
+      starred?: boolean;
+    }): VaultItem => {
+      const now = Date.now();
+      const title = (input.title || '').trim() || deriveTitleFromText(input.content);
+      const category =
+        input.category || autoCategorize(title, input.content, input.mimeType, input.fileName);
+      const type = input.type || inferItemType(title, input.content, input.mimeType, input.fileName);
+
+      const newItem: VaultItem = {
+        id: generateId('item'),
+        title,
+        content: input.content,
+        type,
+        category,
+        folderId: input.folderId ?? null,
+        tags: input.tags || [],
+        starred: Boolean(input.starred),
+        pinned: Boolean(input.pinned),
+        trashed: false,
+        mimeType: input.mimeType,
+        fileName: input.fileName,
+        fileSize: input.fileSize,
+        dataUrl: input.dataUrl,
+        versions: [],
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      commit((prev) => ({
+        ...prev,
+        items: [newItem, ...prev.items],
+      }));
+      return newItem;
+    },
+    [commit]
+  );
+
+  const updateItem = useCallback(
+    (id: string, patch: Partial<VaultItem>, snapshotLabel?: string) => {
+      commit((prev) => ({
+        ...prev,
+        items: prev.items.map((item) => {
+          if (item.id !== id) return item;
+          const nextVersions =
+            snapshotLabel !== undefined
+              ? [
+                  {
+                    id: generateId('ver'),
+                    savedAt: Date.now(),
+                    title: item.title,
+                    content: item.content,
+                    label: snapshotLabel,
+                  },
+                  ...item.versions,
+                ].slice(0, 20)
+              : item.versions;
+
+          return {
+            ...item,
+            ...patch,
+            versions: nextVersions,
+            updatedAt: Date.now(),
+          };
+        }),
+      }));
+    },
+    [commit]
+  );
+
+  const toggleChecklistLine = useCallback(
+    (itemId: string, lineIndex: number) => {
+      commit((prev) => ({
+        ...prev,
+        items: prev.items.map((item) => {
+          if (item.id !== itemId) return item;
+          const lines = item.content.split(/\r?\n/);
+          const line = lines[lineIndex];
+          if (line === undefined) return item;
+          if (/^(\s*[-*]\s*)\[ \]/.test(line)) {
+            lines[lineIndex] = line.replace(/^(\s*[-*]\s*)\[ \]/, '$1[x]');
+          } else if (/^(\s*[-*]\s*)\[[xX]\]/.test(line)) {
+            lines[lineIndex] = line.replace(/^(\s*[-*]\s*)\[[xX]\]/, '$1[ ]');
+          }
+          return { ...item, content: lines.join('\n'), updatedAt: Date.now() };
+        }),
+      }));
+    },
+    [commit]
+  );
+
+  const duplicateItem = useCallback(
+    (id: string) => {
+      const target = state?.items.find((i) => i.id === id);
+      if (!target) return;
+      const now = Date.now();
+      const copy: VaultItem = {
+        ...target,
+        id: generateId('item'),
+        title: `${target.title} (Copy)`,
+        pinned: false,
+        versions: [],
+        createdAt: now,
+        updatedAt: now,
+      };
+      commit((prev) => ({
+        ...prev,
+        items: [copy, ...prev.items],
+      }));
+      pushToast(`Duplicated "${target.title}"`, 'success');
+    },
+    [commit, pushToast, state?.items]
+  );
+
+  const trashItems = useCallback(
+    (ids: string[]) => {
+      const idSet = new Set(ids);
+      const now = Date.now();
+      commit((prev) => ({
+        ...prev,
+        items: prev.items.map((item) =>
+          idSet.has(item.id) ? { ...item, trashed: true, trashedAt: now, pinned: false } : item
+        ),
+      }));
+      pushToast(`Moved ${ids.length} item${ids.length > 1 ? 's' : ''} to Trash`, 'info');
+    },
+    [commit, pushToast]
+  );
+
+  const restoreItems = useCallback(
+    (ids: string[]) => {
+      const idSet = new Set(ids);
+      commit((prev) => ({
+        ...prev,
+        items: prev.items.map((item) =>
+          idSet.has(item.id) ? { ...item, trashed: false, trashedAt: undefined } : item
+        ),
+      }));
+      pushToast(`Restored ${ids.length} item${ids.length > 1 ? 's' : ''}`, 'success');
+    },
+    [commit, pushToast]
+  );
+
+  const permanentDeleteItems = useCallback(
+    (ids: string[]) => {
+      const idSet = new Set(ids);
+      commit((prev) => ({
+        ...prev,
+        items: prev.items.filter((item) => !idSet.has(item.id)),
+      }));
+      pushToast(`Permanently deleted ${ids.length} item${ids.length > 1 ? 's' : ''}`, 'warning');
+    },
+    [commit, pushToast]
+  );
+
+  const emptyTrash = useCallback(() => {
+    commit((prev) => ({
+      ...prev,
+      items: prev.items.filter((item) => !item.trashed),
+    }));
+    pushToast('Trash bin emptied', 'info');
+  }, [commit, pushToast]);
+
+  const moveItemsToFolder = useCallback(
+    (ids: string[], folderId: string | null) => {
+      const idSet = new Set(ids);
+      commit((prev) => ({
+        ...prev,
+        items: prev.items.map((item) =>
+          idSet.has(item.id) ? { ...item, folderId, updatedAt: Date.now() } : item
+        ),
+      }));
+      const folderName = folderId
+        ? state?.folders.find((f) => f.id === folderId)?.name || 'Folder'
+        : 'Unfiled';
+      pushToast(`Moved ${ids.length} item${ids.length > 1 ? 's' : ''} to ${folderName}`, 'success');
+    },
+    [commit, pushToast, state?.folders]
+  );
+
+  const autoArrangeAll = useCallback(() => {
+    commit((prev) => ({
+      ...prev,
+      items: prev.items.map((item) => {
+        if (item.trashed) return item;
+        const nextCat = autoCategorize(item.title, item.content, item.mimeType, item.fileName);
+        return nextCat !== item.category ? { ...item, category: nextCat, updatedAt: Date.now() } : item;
+      }),
+    }));
+    pushToast('Smart Auto-Arrange complete!', 'success');
+  }, [commit, pushToast]);
+
+  const createFolder = useCallback(
+    (name: string, color?: string): VaultFolder => {
+      const trimmed = name.trim() || 'New Folder';
+      const folder: VaultFolder = {
+        id: generateId('fld'),
+        name: trimmed,
+        color: color || FOLDER_COLORS[(state?.folders.length || 0) % FOLDER_COLORS.length],
+        createdAt: Date.now(),
+      };
+      commit((prev) => ({
+        ...prev,
+        folders: [...prev.folders, folder],
+      }));
+      pushToast(`Created folder "${trimmed}"`, 'success');
+      return folder;
+    },
+    [commit, pushToast, state?.folders.length]
+  );
+
+  const renameFolder = useCallback(
+    (folderId: string, name: string) => {
+      const trimmed = name.trim();
+      if (!trimmed) return;
+      commit((prev) => ({
+        ...prev,
+        folders: prev.folders.map((f) => (f.id === folderId ? { ...f, name: trimmed } : f)),
+      }));
+      pushToast(`Renamed folder to "${trimmed}"`, 'info');
+    },
+    [commit, pushToast]
+  );
+
+  const deleteFolder = useCallback(
+    (folderId: string) => {
+      commit((prev) => {
+        const nextNav: ActiveNav =
+          prev.prefs.activeNav === `folder:${folderId}` ? 'all' : prev.prefs.activeNav;
+        return {
+          ...prev,
+          folders: prev.folders.filter((f) => f.id !== folderId),
+          items: prev.items.map((item) =>
+            item.folderId === folderId ? { ...item, folderId: null } : item
+          ),
+          prefs: { ...prev.prefs, activeNav: nextNav },
+        };
+      });
+      pushToast('Folder deleted (items kept in All Items)', 'info');
+    },
+    [commit, pushToast]
+  );
+
+  const importFiles = useCallback(
+    async (files: FileList | File[], targetFolderId: string | null = null) => {
+      const list = Array.from(files);
+      if (list.length === 0) return;
+
+      for (const file of list) {
+        const isTextLike =
+          file.type.startsWith('text/') ||
+          /\.(txt|md|csv|tsv|json|js|ts|tsx|jsx|py|html|css|sql|yml|yaml|xml|sh|log)$/i.test(
+            file.name
+          );
+
+        if (isTextLike && file.size < 2 * 1024 * 1024) {
+          const text = await file.text();
+          createItem({
+            title: file.name,
+            content: text,
+            mimeType: file.type,
+            fileName: file.name,
+            fileSize: file.size,
+            folderId: targetFolderId,
+          });
+        } else {
+          const dataUrl = await new Promise<string>((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result || ''));
+            reader.readAsDataURL(file);
+          });
+          createItem({
+            title: file.name,
+            content: '',
+            mimeType: file.type,
+            fileName: file.name,
+            fileSize: file.size,
+            dataUrl,
+            folderId: targetFolderId,
+          });
+        }
+      }
+
+      pushToast(`Uploaded & auto-sorted ${list.length} file${list.length > 1 ? 's' : ''}`, 'success');
+    },
+    [createItem, pushToast]
+  );
+
+  const importBackupJSON = useCallback(
+    async (file: File) => {
+      try {
+        const raw = await file.text();
+        const parsed = JSON.parse(raw) as WorkspaceState;
+        if (!parsed || !Array.isArray(parsed.items)) {
+          pushToast('Invalid OmniVault backup JSON file', 'error');
+          return;
+        }
+        commit(() => ({
+          version: 4,
+          items: parsed.items,
+          folders: Array.isArray(parsed.folders) ? parsed.folders : [],
+          prefs: parsed.prefs || {
+            theme: 'dark',
+            viewMode: 'grid',
+            sortBy: 'updated',
+            activeNav: 'all',
+          },
+          lastSyncedAt: Date.now(),
+        }));
+        pushToast(`Restored ${parsed.items.length} items from backup!`, 'success');
+      } catch {
+        pushToast('Failed to parse backup JSON', 'error');
+      }
+    },
+    [commit, pushToast]
+  );
+
+  return {
+    state,
+    syncStatus,
+    toasts,
+    pushToast,
+    updatePrefs,
+    createItem,
+    updateItem,
+    toggleChecklistLine,
+    duplicateItem,
+    trashItems,
+    restoreItems,
+    permanentDeleteItems,
+    emptyTrash,
+    moveItemsToFolder,
+    autoArrangeAll,
+    createFolder,
+    renameFolder,
+    deleteFolder,
+    importFiles,
+    importBackupJSON,
+  };
+}
