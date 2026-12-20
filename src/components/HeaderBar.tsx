@@ -62,10 +62,10 @@ export function HeaderBar({
         </div>
         <div className="leading-tight min-w-0">
           <div className="font-bold text-base tracking-tight truncate">OmniVault</div>
-          <div className="flex items-center gap-1.5 text-[10px] text-emerald-400 font-medium">
+          <div className="flex items-center gap-1.5 text-[11px] text-muted font-medium">
             <span
               className={`w-1.5 h-1.5 rounded-full ${
-                syncStatus === 'saving' ? 'bg-amber-400' : 'bg-emerald-400 sync-dot'
+                syncStatus === 'saving' ? 'bg-amber-400' : 'bg-emerald-500'
               }`}
             />
             <span>
@@ -73,9 +73,8 @@ export function HeaderBar({
                 ? 'Saving...'
                 : syncStatus === 'loading'
                   ? 'Loading...'
-                  : 'Auto-Saved'}
+                  : 'Saved'}
             </span>
-            <span className="text-muted hidden sm:inline">• Live Cross-Tab</span>
           </div>
         </div>
       </div>
@@ -88,8 +87,8 @@ export function HeaderBar({
             type="text"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Global Search across notes, CSV, tags...   Ctrl+K"
-            className="w-full bg-input border border-subtle rounded-xl pl-9 pr-20 py-2 text-sm text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500 transition"
+            placeholder="Search notes, tables, tags..."
+            className="w-full bg-input border border-subtle rounded-lg pl-9 pr-16 py-1.5 text-sm text-primary placeholder:text-muted focus:outline-none focus:border-strong transition"
           />
           <button
             type="button"

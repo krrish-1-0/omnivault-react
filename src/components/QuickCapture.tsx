@@ -92,13 +92,13 @@ export function QuickCapture({
       {/* Row 1: Quick Capture + Actions */}
       <form onSubmit={handleSubmit} className="flex flex-wrap items-center gap-2">
         <div className="flex-1 min-w-[240px] relative flex items-center">
-          <Zap className="w-4 h-4 text-cyan-400 absolute left-3 pointer-events-none" />
+          <Plus className="w-4 h-4 text-muted absolute left-3 pointer-events-none" />
           <input
             type="text"
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="Quick Capture: type a note, paste a URL, code, CSV, or - [ ] task... (Enter to auto-save)"
-            className="w-full bg-input border border-subtle rounded-xl pl-9 pr-10 py-2.5 text-sm text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500 transition"
+            placeholder="Write a quick note, paste a link, or add a task..."
+            className="w-full bg-input border border-subtle rounded-lg pl-9 pr-10 py-2 text-sm text-primary placeholder:text-muted focus:outline-none focus:border-strong transition"
           />
           <button
             type="button"
