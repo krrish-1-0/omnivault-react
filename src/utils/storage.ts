@@ -6,6 +6,49 @@ const STORE_STATE = 'workspace';
 const STATE_KEY = 'root_v4';
 const LOCAL_FALLBACK_KEY = 'omnivault_react_workspace_v4';
 export const SYNC_CHANNEL_NAME = 'omnivault_react_live_sync';
+const CLOUD_SYNC_URL = 'https://omnivault-sync.krrishkaptan.workers.dev/state';
+
+function getVaultKey(): string {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const v = params.get('vault');
+    if (v && v.trim()) return v.trim();
+  } catch {
+    // ignore
+  }
+  return 'default';
+}
+
+async function fetchCloudState(): Promise<WorkspaceState | null> {
+  try {
+    const res = await fetch(`${CLOUD_SYNC_URL}?vault=${encodeURIComponent(getVaultKey())}`, {
+      method: 'GET',
+      cache: 'no-store',
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { found?: boolean; state?: WorkspaceState | null };
+    if (data?.found && data.state && Array.isArray(data.state.items)) {
+      return data.state;
+    }
+  } catch {
+    // Offline or unreachable — fall back to local storage
+  }
+  return null;
+}
+
+function pushCloudState(state: WorkspaceState): void {
+  try {
+    void fetch(`${CLOUD_SYNC_URL}?vault=${encodeURIComponent(getVaultKey())}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(state),
+    }).catch(() => {
+      // ignore network error; local copy is already saved
+    });
+  } catch {
+    // ignore
+  }
+}
 
 export function generateId(prefix = 'id'): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
@@ -111,10 +154,19 @@ export async function loadWorkspaceState(): Promise<WorkspaceState> {
       req.onerror = () => reject(req.error);
     });
     if (record?.value && Array.isArray(record.value.items)) {
+      const cloud = await fetchCloudState();
+      if (cloud) {
+        return cloud;
+      }
       return record.value;
     }
   } catch {
     // Fallback to localStorage
+  }
+
+  const cloudFallback = await fetchCloudState();
+  if (cloudFallback) {
+    return cloudFallback;
   }
 
   try {
@@ -152,6 +204,8 @@ export async function saveWorkspaceState(state: WorkspaceState): Promise<void> {
   } catch {
     // ignore
   }
+
+  pushCloudState(state);
 }
 
 export function encodeShareHash(payload: unknown): string {
