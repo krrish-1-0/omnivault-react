@@ -1,158 +1,271 @@
+import { useEffect, useRef, useState } from 'react';
 import {
-  Grid,
-  HelpCircle,
+  CheckSquare,
+  ChevronDown,
+  FileText,
+  Grid2x2,
+  LayoutTemplate,
   List,
   Menu,
-  Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PenTool,
+  Plus,
   Search,
-  Share2,
-  Sparkles,
-  Sun,
+  Table,
   Upload,
-  Wand2,
+  X,
 } from 'lucide-react';
-import type { SyncStatus } from '../hooks/useWorkspace';
 import type { ViewMode } from '../types/vault';
 
 interface HeaderBarProps {
-  syncStatus: SyncStatus;
+  viewTitle: string;
+  itemCount?: number;
   searchQuery: string;
   onSearchChange: (q: string) => void;
   viewMode: ViewMode;
   onViewModeChange: (mode: ViewMode) => void;
-  theme: 'dark' | 'light';
-  onToggleTheme: () => void;
-  onAutoArrange: () => void;
+  showViewToggle: boolean;
   onOpenCommandPalette: () => void;
-  onOpenHelp: () => void;
-  onOpenShare: () => void;
+  onNewNote: () => void;
+  onNewChecklist: () => void;
+  onNewCsv: () => void;
+  onOpenSketchpad: () => void;
+  onOpenTemplates: () => void;
   onUploadFiles: (files: FileList) => void;
   onToggleMobileMenu: () => void;
+  sidebarCollapsed: boolean;
+  onToggleSidebarCollapsed: () => void;
 }
 
 export function HeaderBar({
-  syncStatus,
+  viewTitle,
+  itemCount,
   searchQuery,
   onSearchChange,
   viewMode,
   onViewModeChange,
-  theme,
-  onToggleTheme,
-  onAutoArrange,
+  showViewToggle,
   onOpenCommandPalette,
-  onOpenHelp,
-  onOpenShare,
+  onNewNote,
+  onNewChecklist,
+  onNewCsv,
+  onOpenSketchpad,
+  onOpenTemplates,
   onUploadFiles,
   onToggleMobileMenu,
+  sidebarCollapsed,
+  onToggleSidebarCollapsed,
 }: HeaderBarProps) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const onOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    if (menuOpen) document.addEventListener('mousedown', onOutside);
+    return () => document.removeEventListener('mousedown', onOutside);
+  }, [menuOpen]);
+
   return (
-    <header className="sticky top-0 z-30 bg-sidebar/95 backdrop-blur border-b border-subtle flex items-center gap-2 py-2.5 pl-3 pr-3 sm:pr-5">
-      {/* Brand */}
-      <div className="flex items-center gap-2.5 min-w-0 lg:w-64 shrink-0">
+    <header className="sticky top-0 z-20 h-14 px-4 sm:px-6 bg-header backdrop-blur-md border-b border-subtle flex items-center justify-between gap-3 shrink-0">
+      {/* Left: View Title */}
+      <div className="flex items-center gap-2 min-w-0">
         <button
           type="button"
           onClick={onToggleMobileMenu}
-          className="lg:hidden p-2 rounded-lg btn-ghost"
-          aria-label="Toggle Menu"
+          className="lg:hidden btn-ghost p-2 -ml-2 rounded-lg"
+          aria-label="Open menu"
         >
           <Menu className="w-5 h-5" />
         </button>
-        <div className="w-9 h-9 rounded-xl btn-accent flex items-center justify-center shadow-md shrink-0">
-          <Sparkles className="w-5 h-5" />
-        </div>
-        <div className="leading-tight min-w-0">
-          <div className="font-bold text-base tracking-tight truncate">OmniVault</div>
-          <div className="flex items-center gap-1.5 text-[11px] text-muted font-medium">
-            <span
-              className={`w-1.5 h-1.5 rounded-full ${
-                syncStatus === 'saving' ? 'bg-amber-400' : 'bg-emerald-500'
-              }`}
-            />
-            <span>
-              {syncStatus === 'saving'
-                ? 'Saving...'
-                : syncStatus === 'loading'
-                  ? 'Loading...'
-                  : 'Saved'}
-            </span>
-          </div>
-        </div>
+
+        <button
+          type="button"
+          onClick={onToggleSidebarCollapsed}
+          title={sidebarCollapsed ? 'Show sidebar (Ctrl+\\)' : 'Hide sidebar (Ctrl+\\)'}
+          className="hidden lg:inline-flex btn-ghost p-1.5 -ml-1.5 rounded-lg"
+        >
+          {sidebarCollapsed ? (
+            <PanelLeftOpen className="w-4 h-4" />
+          ) : (
+            <PanelLeftClose className="w-4 h-4" />
+          )}
+        </button>
+
+        <h1 className="text-[16px] sm:text-[17px] font-semibold tracking-tight text-primary truncate">
+          {viewTitle}
+        </h1>
+
+        {itemCount !== undefined && (
+          <span className="text-xs font-medium text-muted bg-muted-fill px-2 py-0.5 rounded-full tabular-nums shrink-0">
+            {itemCount}
+          </span>
+        )}
       </div>
 
-      {/* Global Search */}
-      <div className="flex-1 max-w-xl mx-auto hidden md:block">
-        <div className="relative">
+      {/* Center: Global Search */}
+      <div className="hidden md:flex flex-1 max-w-md mx-4">
+        <div className="relative w-full">
           <Search className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Search notes, tables, tags..."
-            className="w-full bg-input border border-subtle rounded-lg pl-9 pr-16 py-1.5 text-sm text-primary placeholder:text-muted focus:outline-none focus:border-strong transition"
+            placeholder="Search notes, tables, tags…"
+            className="field-input w-full rounded-lg pl-9 pr-16 py-1.5 text-[13.5px]"
           />
-          <button
-            type="button"
-            onClick={onOpenCommandPalette}
-            title="Open Quick Command Palette (Ctrl+K)"
-            className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] px-2 py-0.5 rounded-md bg-card border border-subtle text-muted hover:text-primary transition"
-          >
-            Ctrl K
-          </button>
+          {searchQuery ? (
+            <button
+              type="button"
+              onClick={() => onSearchChange('')}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted hover:text-primary p-0.5"
+              aria-label="Clear search"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onOpenCommandPalette}
+              title="Open Command Palette (Ctrl+K)"
+              className="absolute right-2 top-1/2 -translate-y-1/2 kbd-cap hover:text-primary transition"
+            >
+              Ctrl K
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Right Actions */}
-      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-        <button
-          type="button"
-          onClick={onAutoArrange}
-          title="Re-run smart auto-categorization on all items"
-          className="btn-accent px-2.5 sm:px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-1.5"
-        >
-          <Wand2 className="w-4 h-4" />
-          <span className="hidden sm:inline">Auto-Arrange</span>
-        </button>
+      {/* Right: View Switch + Single Primary New Menu */}
+      <div className="flex items-center gap-2 shrink-0">
+        {showViewToggle && (
+          <div className="hidden sm:inline-flex items-center rounded-lg bg-input border border-subtle p-0.5">
+            <button
+              type="button"
+              onClick={() => onViewModeChange('grid')}
+              title="Grid view"
+              className={`p-1.5 rounded-md transition ${
+                viewMode === 'grid'
+                  ? 'bg-surface text-primary shadow-sm'
+                  : 'text-muted hover:text-primary'
+              }`}
+            >
+              <Grid2x2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onViewModeChange('list')}
+              title="List view"
+              className={`p-1.5 rounded-md transition ${
+                viewMode === 'list'
+                  ? 'bg-surface text-primary shadow-sm'
+                  : 'text-muted hover:text-primary'
+              }`}
+            >
+              <List className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
-        <div className="inline-flex rounded-lg border border-subtle bg-input p-0.5">
-          <button
-            type="button"
-            onClick={() => onViewModeChange('grid')}
-            title="Grid View"
-            className={`px-2 py-1 rounded-md text-xs font-medium transition ${
-              viewMode === 'grid' ? 'bg-cyan-500 text-white' : 'text-muted hover:text-primary'
-            }`}
-          >
-            <Grid className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => onViewModeChange('list')}
-            title="List View"
-            className={`px-2 py-1 rounded-md text-xs font-medium transition ${
-              viewMode === 'list' ? 'bg-cyan-500 text-white' : 'text-muted hover:text-primary'
-            }`}
-          >
-            <List className="w-3.5 h-3.5" />
-          </button>
-        </div>
+        <div className="relative" ref={menuRef}>
+          <div className="flex items-center">
+            <button
+              type="button"
+              onClick={onNewNote}
+              className="btn-primary h-8.5 pl-3 pr-2.5 rounded-l-lg text-[13px] flex items-center gap-1.5 border-r border-white/15"
+            >
+              <Plus className="w-4 h-4" />
+              <span>New</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMenuOpen((v) => !v)}
+              aria-label="More create options"
+              className="btn-primary h-8.5 px-1.5 rounded-r-lg flex items-center justify-center"
+            >
+              <ChevronDown className="w-3.5 h-3.5" />
+            </button>
+          </div>
 
-        <button
-          type="button"
-          onClick={onOpenShare}
-          title="Create universal shareable link"
-          className="hidden sm:flex px-2.5 py-2 rounded-xl text-xs font-medium btn-ghost items-center gap-1.5"
-        >
-          <Share2 className="w-4 h-4 text-emerald-400" />
-          <span className="hidden lg:inline">Share</span>
-        </button>
+          {menuOpen && (
+            <div className="absolute right-0 mt-2 w-56 rounded-xl bg-elevated border border-default shadow-popover p-1.5 z-50 animate-scale-in">
+              <button
+                type="button"
+                onClick={() => {
+                  onNewNote();
+                  setMenuOpen(false);
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] text-primary hover:bg-muted-fill transition text-left"
+              >
+                <FileText className="w-4 h-4 text-muted" />
+                <span>Blank note</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onNewChecklist();
+                  setMenuOpen(false);
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] text-primary hover:bg-muted-fill transition text-left"
+              >
+                <CheckSquare className="w-4 h-4 text-muted" />
+                <span>Checklist</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onNewCsv();
+                  setMenuOpen(false);
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] text-primary hover:bg-muted-fill transition text-left"
+              >
+                <Table className="w-4 h-4 text-muted" />
+                <span>Spreadsheet (CSV)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenSketchpad();
+                  setMenuOpen(false);
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] text-primary hover:bg-muted-fill transition text-left"
+              >
+                <PenTool className="w-4 h-4 text-muted" />
+                <span>Sketchpad</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenTemplates();
+                  setMenuOpen(false);
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] text-primary hover:bg-muted-fill transition text-left"
+              >
+                <LayoutTemplate className="w-4 h-4 text-muted" />
+                <span>From template…</span>
+              </button>
+              <div className="my-1 border-t border-subtle" />
+              <button
+                type="button"
+                onClick={() => {
+                  fileInputRef.current?.click();
+                  setMenuOpen(false);
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] text-primary hover:bg-muted-fill transition text-left"
+              >
+                <Upload className="w-4 h-4 text-muted" />
+                <span>Upload file…</span>
+              </button>
+            </div>
+          )}
 
-        <label
-          title="Upload any file (CSV, PDF, Images, Code, etc.)"
-          className="btn-accent px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-        >
-          <Upload className="w-4 h-4" />
-          <span className="hidden sm:inline">Upload</span>
           <input
+            ref={fileInputRef}
             type="file"
             multiple
             className="hidden"
@@ -163,25 +276,7 @@ export function HeaderBar({
               }
             }}
           />
-        </label>
-
-        <button
-          type="button"
-          onClick={onOpenHelp}
-          title="Quick Start Guide & Shortcuts"
-          className="btn-ghost p-2 rounded-xl"
-        >
-          <HelpCircle className="w-4 h-4" />
-        </button>
-
-        <button
-          type="button"
-          onClick={onToggleTheme}
-          title="Toggle Dark / Light Theme"
-          className="btn-ghost p-2 rounded-xl"
-        >
-          {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-        </button>
+        </div>
       </div>
     </header>
   );

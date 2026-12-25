@@ -2,13 +2,15 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   Archive,
   CheckSquare,
-  FolderInput,
-  Pin,
+  FileText,
+  FolderOpen,
   RotateCcw,
   Trash2,
   UploadCloud,
+  Wand2,
   X,
 } from 'lucide-react';
+import { CATEGORIES } from './constants/categories';
 import { useWorkspace } from './hooks/useWorkspace';
 import type { CategoryId, SortBy, TemplateDef, VaultItem } from './types/vault';
 import { exportItemsAsZIP, exportWorkspaceBackupJSON } from './utils/exporters';
@@ -51,6 +53,7 @@ export function App() {
   } = useWorkspace();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<CategoryId | 'all'>('all');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -62,13 +65,16 @@ export function App() {
   const [shareTargetItem, setShareTargetItem] = useState<VaultItem | null | undefined>(undefined);
   const [globalDragOver, setGlobalDragOver] = useState(false);
 
-  // Global Ctrl+K / Esc shortcuts
+  // Global Ctrl/Cmd+K, Ctrl+\ (sidebar toggle) & Escape
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setShowCommandPalette((v) => !v);
-      } else if (e.key === 'Escape') {
+      } else if ((e.ctrlKey || e.metaKey) && e.key === '\\') {
+        e.preventDefault();
+        setSidebarCollapsed((v) => !v);
+      } else if (e.key === 'Escape' && !editingItemId) {
         setShowCommandPalette(false);
         setShowSketchpad(false);
         setShowTemplates(false);
@@ -78,7 +84,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [editingItemId]);
 
   const items = state?.items || [];
   const folders = state?.folders || [];
@@ -94,7 +100,6 @@ export function App() {
     [items, editingItemId]
   );
 
-  // Filtered + Sorted items
   const visibleItems = useMemo(() => {
     const nav = prefs.activeNav;
     let list = items.filter((item) => {
@@ -104,10 +109,12 @@ export function App() {
       if (nav === 'pinned' && !item.pinned) return false;
       if (nav.startsWith('folder:') && item.folderId !== nav.slice(7)) return false;
       if (nav.startsWith('category:') && item.category !== nav.slice(9)) return false;
-      if (categoryFilter !== 'all' && item.category !== categoryFilter) return false;
+      if (nav === 'all' && categoryFilter !== 'all' && item.category !== categoryFilter) {
+        return false;
+      }
 
       if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
+        const q = searchQuery.trim().toLowerCase();
         const hit =
           item.title.toLowerCase().includes(q) ||
           item.content.toLowerCase().includes(q) ||
@@ -143,11 +150,29 @@ export function App() {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
+  const handleClickTag = (tag: string) => {
+    setSearchQuery(tag);
+    if (prefs.activeNav === 'insights' || prefs.activeNav === 'board') {
+      updatePrefs({ activeNav: 'all' });
+    }
+  };
+
   const handleNewNote = () => {
     const item = createItem({
       title: 'Untitled Note',
       content: '',
       type: 'note',
+      folderId: activeFolderId,
+    });
+    setEditingItemId(item.id);
+  };
+
+  const handleNewChecklist = () => {
+    const item = createItem({
+      title: 'New Checklist',
+      content: '- [ ] First task\n- [ ] Second task\n- [ ] Third task',
+      type: 'note',
+      category: 'Tasks & Plans',
       folderId: activeFolderId,
     });
     setEditingItemId(item.id);
@@ -174,17 +199,17 @@ export function App() {
       folderId: activeFolderId,
     });
     setEditingItemId(item.id);
-    pushToast(`Created from "${tpl.name}" template`, 'success');
+    pushToast(`Created from "${tpl.name}"`, 'success');
   };
 
   const viewTitle = (() => {
     const nav = prefs.activeNav;
-    if (nav === 'all') return 'All Workspace Items';
-    if (nav === 'pinned') return 'Pinned Items';
-    if (nav === 'starred') return 'Starred Items';
-    if (nav === 'board') return 'Category Board';
-    if (nav === 'insights') return 'Workspace Insights';
-    if (nav === 'trash') return 'Trash Bin';
+    if (nav === 'all') return 'All Items';
+    if (nav === 'pinned') return 'Pinned';
+    if (nav === 'starred') return 'Starred';
+    if (nav === 'board') return 'Board';
+    if (nav === 'insights') return 'Insights';
+    if (nav === 'trash') return 'Trash';
     if (nav.startsWith('folder:')) {
       return folders.find((f) => f.id === nav.slice(7))?.name || 'Folder';
     }
@@ -192,17 +217,62 @@ export function App() {
     return 'OmniVault';
   })();
 
+  const isCollectionView = prefs.activeNav !== 'board' && prefs.activeNav !== 'insights';
+  const isTrashView = prefs.activeNav === 'trash';
+
+  const shouldSplitPinned =
+    prefs.activeNav === 'all' &&
+    !searchQuery.trim() &&
+    categoryFilter === 'all' &&
+    visibleItems.some((i) => i.pinned) &&
+    visibleItems.some((i) => !i.pinned);
+
+  const pinnedGroup = shouldSplitPinned ? visibleItems.filter((i) => i.pinned) : [];
+  const otherGroup = shouldSplitPinned ? visibleItems.filter((i) => !i.pinned) : visibleItems;
+
+  const renderItemCard = (item: VaultItem) => (
+    <ItemCard
+      key={item.id}
+      item={item}
+      folders={folders}
+      viewMode={prefs.viewMode}
+      selected={selectedIds.includes(item.id)}
+      selectionMode={selectedIds.length > 0}
+      onToggleSelect={toggleSelect}
+      onOpen={(it) => setEditingItemId(it.id)}
+      onToggleStar={(id) => {
+        const cur = items.find((i) => i.id === id);
+        if (cur) updateItem(id, { starred: !cur.starred });
+      }}
+      onTogglePin={(id) => {
+        const cur = items.find((i) => i.id === id);
+        if (cur) updateItem(id, { pinned: !cur.pinned });
+      }}
+      onDuplicate={duplicateItem}
+      onTrash={(id) => trashItems([id])}
+      onRestore={(id) => restoreItems([id])}
+      onPermanentDelete={(id) => permanentDeleteItems([id])}
+      onToggleChecklistLine={toggleChecklistLine}
+      onClickTag={handleClickTag}
+    />
+  );
+
+  const layoutClass =
+    prefs.viewMode === 'grid'
+      ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5'
+      : 'space-y-2';
+
   if (!state) {
     return (
-      <div className="min-h-screen bg-app text-primary flex items-center justify-center text-sm">
-        Loading OmniVault Workspace...
+      <div className="min-h-[100dvh] bg-app text-muted flex items-center justify-center text-sm">
+        Loading OmniVault…
       </div>
     );
   }
 
   return (
     <div
-      className="min-h-screen flex flex-col bg-app text-primary"
+      className="h-[100dvh] flex bg-app text-primary overflow-hidden"
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes('Files')) {
           e.preventDefault();
@@ -222,268 +292,404 @@ export function App() {
         }
       }}
     >
-      {/* Global File Drop Overlay */}
+      {/* File Drop Overlay */}
       {globalDragOver && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-6 pointer-events-none">
-          <div className="border-2 border-dashed border-cyan-400 rounded-3xl p-10 max-w-md w-full text-center bg-sidebar shadow-2xl">
-            <div className="w-16 h-16 rounded-2xl bg-cyan-500/20 text-cyan-400 flex items-center justify-center mx-auto mb-4">
-              <UploadCloud className="w-8 h-8" />
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-6 pointer-events-none">
+          <div className="border-2 border-dashed border-[var(--accent)] rounded-3xl p-10 max-w-md w-full text-center bg-elevated shadow-modal">
+            <div className="w-14 h-14 rounded-2xl bg-[var(--accent-soft)] text-accent flex items-center justify-center mx-auto mb-4">
+              <UploadCloud className="w-7 h-7" />
             </div>
-            <h2 className="text-xl font-bold text-primary mb-2">Drop Any File Here</h2>
-            <p className="text-sm text-secondary">
-              CSV, PDF, Images, Code, Text, JSON — OmniVault auto-categorizes and saves everything instantly.
+            <h2 className="text-lg font-semibold text-primary mb-1.5">Drop files to save</h2>
+            <p className="text-[13px] text-secondary">
+              Notes, CSVs, PDFs, images, and code are sorted automatically.
             </p>
           </div>
         </div>
       )}
 
-      <HeaderBar
+      {/* Full-Height Left Sidebar */}
+      <Sidebar
+        open={mobileMenuOpen}
+        collapsed={sidebarCollapsed}
+        onClose={() => setMobileMenuOpen(false)}
         syncStatus={syncStatus}
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        viewMode={prefs.viewMode}
-        onViewModeChange={(viewMode) => updatePrefs({ viewMode })}
         theme={prefs.theme}
         onToggleTheme={() => updatePrefs({ theme: prefs.theme === 'dark' ? 'light' : 'dark' })}
-        onAutoArrange={autoArrangeAll}
-        onOpenCommandPalette={() => setShowCommandPalette(true)}
+        activeNav={prefs.activeNav}
+        onSelectNav={(activeNav) => {
+          updatePrefs({ activeNav });
+          setCategoryFilter('all');
+          setSelectedIds([]);
+        }}
+        items={items}
+        folders={folders}
+        onCreateFolder={(name) => createFolder(name)}
+        onRenameFolder={renameFolder}
+        onDeleteFolder={deleteFolder}
+        onDropItemToFolder={(itemId, folderId) => moveItemsToFolder([itemId], folderId)}
+        onExportAllZip={() => {
+          const active = items.filter((i) => !i.trashed);
+          exportItemsAsZIP(active, folders, 'OmniVault-Workspace');
+          pushToast(`Exported ${active.length} items as ZIP`, 'success');
+        }}
+        onExportBackupJson={() => {
+          exportWorkspaceBackupJSON(state);
+          pushToast('Downloaded JSON backup', 'success');
+        }}
+        onImportBackupJson={importBackupJSON}
+        onOpenSyncModal={() => setShareTargetItem(null)}
         onOpenHelp={() => setShowHelp(true)}
-        onOpenShare={() => setShareTargetItem(editingItem)}
-        onUploadFiles={(files) => importFiles(files, activeFolderId)}
-        onToggleMobileMenu={() => setMobileMenuOpen((v) => !v)}
       />
 
-      <div className="flex-1 flex min-h-0 relative">
-        <Sidebar
-          open={mobileMenuOpen}
-          onClose={() => setMobileMenuOpen(false)}
-          activeNav={prefs.activeNav}
-          onSelectNav={(activeNav) => {
-            updatePrefs({ activeNav });
-            setSelectedIds([]);
-          }}
-          items={items}
-          folders={folders}
-          onCreateFolder={(name) => createFolder(name)}
-          onRenameFolder={renameFolder}
-          onDeleteFolder={deleteFolder}
-          onDropItemToFolder={(itemId, folderId) => moveItemsToFolder([itemId], folderId)}
-          onExportAllZip={() => {
-            const active = items.filter((i) => !i.trashed);
-            exportItemsAsZIP(active, folders, 'OmniVault-Workspace');
-            pushToast(`Exported ${active.length} items as ZIP`, 'success');
-          }}
-          onExportBackupJson={() => {
-            exportWorkspaceBackupJSON(state);
-            pushToast('Downloaded full JSON backup', 'success');
-          }}
-          onImportBackupJson={importBackupJSON}
+      {/* Right Main Column */}
+      <div className="flex-1 flex flex-col min-w-0 h-[100dvh]">
+        <HeaderBar
+          viewTitle={viewTitle}
+          itemCount={isCollectionView ? visibleItems.length : undefined}
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          viewMode={prefs.viewMode}
+          onViewModeChange={(viewMode) => updatePrefs({ viewMode })}
+          showViewToggle={isCollectionView}
+          onOpenCommandPalette={() => setShowCommandPalette(true)}
+          onNewNote={handleNewNote}
+          onNewChecklist={handleNewChecklist}
+          onNewCsv={handleNewCsv}
+          onOpenSketchpad={() => setShowSketchpad(true)}
+          onOpenTemplates={() => setShowTemplates(true)}
+          onUploadFiles={(files) => importFiles(files, activeFolderId)}
+          onToggleMobileMenu={() => setMobileMenuOpen((v) => !v)}
+          sidebarCollapsed={sidebarCollapsed}
+          onToggleSidebarCollapsed={() => setSidebarCollapsed((v) => !v)}
         />
 
-        <main className="flex-1 flex flex-col min-w-0">
-          <QuickCapture
-            onQuickSave={(text) => {
-              createItem({ content: text, folderId: activeFolderId });
-              pushToast('Saved & auto-categorized!', 'success');
-            }}
-            onNewNote={handleNewNote}
-            onNewCsv={handleNewCsv}
-            onOpenSketchpad={() => setShowSketchpad(true)}
-            onOpenTemplates={() => setShowTemplates(true)}
-            activeCategoryFilter={categoryFilter}
-            onCategoryFilterChange={setCategoryFilter}
-            searchQuery={searchQuery}
-            onSearchChange={setSearchQuery}
-            onToast={pushToast}
-          />
+        <main className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 py-5">
+          <div className="max-w-[1360px] mx-auto space-y-5 pb-20">
+            {/* Quick Capture (hidden on Trash / Board / Insights) */}
+            {isCollectionView && !isTrashView && (
+              <QuickCapture
+                onQuickSave={(text) => {
+                  createItem({ content: text, folderId: activeFolderId });
+                  pushToast('Saved & sorted', 'success');
+                }}
+                onOpenSketchpad={() => setShowSketchpad(true)}
+                onOpenTemplates={() => setShowTemplates(true)}
+                onUploadFiles={(files) => importFiles(files, activeFolderId)}
+                searchQuery={searchQuery}
+                onSearchChange={setSearchQuery}
+                onToast={pushToast}
+              />
+            )}
 
-          {/* View Toolbar + Bulk Bar */}
-          <div className="px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <h1 className="font-bold text-base sm:text-lg">{viewTitle}</h1>
-              {prefs.activeNav !== 'board' && prefs.activeNav !== 'insights' && (
-                <span className="text-xs px-2 py-0.5 rounded-full bg-card border border-subtle text-muted">
-                  {visibleItems.length}
-                </span>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {selectedIds.length > 0 && (
-                <div className="flex items-center gap-1.5 bg-cyan-500/10 border border-cyan-500/30 rounded-xl px-2.5 py-1 text-xs">
-                  <span className="font-semibold text-cyan-300">{selectedIds.length} selected</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const sel = items.filter((i) => selectedIds.includes(i.id));
-                      exportItemsAsZIP(sel, folders, 'OmniVault-Selection');
-                      pushToast(`Exported ${sel.length} items as ZIP`, 'success');
-                    }}
-                    className="px-2 py-0.5 rounded bg-card hover:bg-card-hover text-primary flex items-center gap-1"
-                  >
-                    <Archive className="w-3 h-3 text-cyan-400" /> ZIP
-                  </button>
-                  {folders.length > 0 && prefs.activeNav !== 'trash' && (
-                    <select
-                      defaultValue=""
-                      onChange={(e) => {
-                        if (e.target.value) {
-                          moveItemsToFolder(selectedIds, e.target.value === 'none' ? null : e.target.value);
-                          setSelectedIds([]);
-                        }
-                      }}
-                      className="bg-card border border-subtle rounded px-1.5 py-0.5 text-[11px]"
-                    >
-                      <option value="" disabled>
-                        Move to...
-                      </option>
-                      <option value="none">Unfiled</option>
-                      {folders.map((f) => (
-                        <option key={f.id} value={f.id}>
-                          {f.name}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                  {prefs.activeNav === 'trash' ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        restoreItems(selectedIds);
-                        setSelectedIds([]);
-                      }}
-                      className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 flex items-center gap-1"
-                    >
-                      <RotateCcw className="w-3 h-3" /> Restore
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        trashItems(selectedIds);
-                        setSelectedIds([]);
-                      }}
-                      className="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 flex items-center gap-1"
-                    >
-                      <Trash2 className="w-3 h-3" /> Trash
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setSelectedIds([])}
-                    className="p-0.5 text-muted hover:text-primary"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              )}
-
-              {prefs.activeNav === 'trash' && visibleItems.length > 0 && (
-                <button
-                  type="button"
-                  onClick={emptyTrash}
-                  className="px-3 py-1.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-400 text-xs font-semibold hover:bg-rose-500/25"
-                >
-                  Empty Trash
-                </button>
-              )}
-
-              {prefs.activeNav !== 'board' && prefs.activeNav !== 'insights' && (
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setSelectedIds(
-                        selectedIds.length === visibleItems.length
-                          ? []
-                          : visibleItems.map((i) => i.id)
-                      )
-                    }
-                    className="btn-ghost px-2.5 py-1.5 rounded-xl text-xs flex items-center gap-1"
-                    title="Select / Deselect All"
-                  >
-                    <CheckSquare className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">
-                      {selectedIds.length === visibleItems.length && visibleItems.length > 0
-                        ? 'Deselect'
-                        : 'Select All'}
+            {/* Slim Toolbar: Category Filters (All Items only) + Sort / Select */}
+            {isCollectionView && (
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 max-w-full">
+                  {prefs.activeNav === 'all' ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setCategoryFilter('all')}
+                        className={`shrink-0 px-3 py-1.5 rounded-full text-[12.5px] font-medium transition ${
+                          categoryFilter === 'all'
+                            ? 'bg-[var(--text-primary)] text-[var(--text-inverse)]'
+                            : 'bg-surface border border-subtle text-secondary hover:text-primary'
+                        }`}
+                      >
+                        All
+                      </button>
+                      {CATEGORIES.map((cat) => {
+                        const active = categoryFilter === cat.id;
+                        return (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            onClick={() => setCategoryFilter(active ? 'all' : cat.id)}
+                            className={`shrink-0 px-3 py-1.5 rounded-full text-[12.5px] font-medium flex items-center gap-1.5 transition ${
+                              active
+                                ? 'bg-[var(--text-primary)] text-[var(--text-inverse)]'
+                                : 'bg-surface border border-subtle text-secondary hover:text-primary'
+                            }`}
+                          >
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0"
+                              style={{ backgroundColor: cat.dot }}
+                            />
+                            {cat.short}
+                          </button>
+                        );
+                      })}
+                    </>
+                  ) : isTrashView ? (
+                    <span className="text-[13px] text-muted">
+                      Items in trash can be restored or permanently deleted.
                     </span>
-                  </button>
+                  ) : (
+                    <span className="text-[13px] text-muted">
+                      {searchQuery ? `Filtered by "${searchQuery}"` : `${visibleItems.length} ${visibleItems.length === 1 ? 'item' : 'items'}`}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                  {isTrashView && visibleItems.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={emptyTrash}
+                      className="px-3 py-1.5 rounded-lg bg-rose-500/12 text-rose-400 text-[12.5px] font-medium hover:bg-rose-500/20 transition"
+                    >
+                      Empty trash
+                    </button>
+                  )}
+
+                  {!isTrashView && visibleItems.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={autoArrangeAll}
+                      title="Re-run smart category sorting"
+                      className="btn-ghost px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium flex items-center gap-1.5"
+                    >
+                      <Wand2 className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">Auto-sort</span>
+                    </button>
+                  )}
+
+                  {visibleItems.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedIds(
+                          selectedIds.length === visibleItems.length
+                            ? []
+                            : visibleItems.map((i) => i.id)
+                        )
+                      }
+                      className={`btn-ghost px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium flex items-center gap-1.5 ${
+                        selectedIds.length > 0 ? 'is-active' : ''
+                      }`}
+                    >
+                      <CheckSquare className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">
+                        {selectedIds.length === visibleItems.length ? 'Clear' : 'Select'}
+                      </span>
+                    </button>
+                  )}
 
                   <select
                     value={prefs.sortBy}
                     onChange={(e) => updatePrefs({ sortBy: e.target.value as SortBy })}
-                    className="bg-card border border-subtle rounded-xl px-2.5 py-1.5 text-xs text-secondary focus:outline-none focus:border-cyan-500"
+                    aria-label="Sort items"
+                    className="field-input rounded-lg px-2.5 py-1.5 text-[12.5px] text-secondary cursor-pointer"
                   >
-                    <option value="updated">Sort: Recently Updated</option>
-                    <option value="created">Sort: Recently Created</option>
-                    <option value="title">Sort: Title A–Z</option>
-                    <option value="size">Sort: Size</option>
+                    <option value="updated" className="bg-surface text-primary">
+                      Recently edited
+                    </option>
+                    <option value="created" className="bg-surface text-primary">
+                      Newest first
+                    </option>
+                    <option value="title" className="bg-surface text-primary">
+                      Title A–Z
+                    </option>
+                    <option value="size" className="bg-surface text-primary">
+                      Largest size
+                    </option>
                   </select>
                 </div>
-              )}
-            </div>
-          </div>
+              </div>
+            )}
 
-          {/* Main Content Canvas */}
-          <div className="flex-1 px-4 sm:px-6 pb-8 overflow-y-auto">
+            {/* Active Search Reset Pill */}
+            {isCollectionView && searchQuery.trim() && (
+              <div className="flex items-center gap-2 text-[12.5px] text-muted">
+                <span>
+                  Showing results for <strong className="text-primary">&ldquo;{searchQuery}&rdquo;</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="text-accent hover:underline"
+                >
+                  Clear
+                </button>
+              </div>
+            )}
+
+            {/* View Body */}
             {prefs.activeNav === 'board' ? (
-              <CategoryBoardView items={items} onOpenItem={(it) => setEditingItemId(it.id)} />
+              <CategoryBoardView
+                items={items}
+                onOpenItem={(it) => setEditingItemId(it.id)}
+                onMoveToCategory={(itemId, category) => {
+                  updateItem(itemId, { category });
+                  pushToast(`Moved to ${category}`, 'success');
+                }}
+              />
             ) : prefs.activeNav === 'insights' ? (
-              <InsightsView items={items} folders={folders} />
+              <InsightsView
+                items={items}
+                folders={folders}
+                onSelectCategory={(cat) => updatePrefs({ activeNav: `category:${cat}` })}
+                onClickTag={handleClickTag}
+                onOpenSyncModal={() => setShareTargetItem(null)}
+              />
             ) : visibleItems.length === 0 ? (
-              <div className="card-surface rounded-2xl p-10 text-center max-w-md mx-auto mt-8 space-y-3">
-                <div className="w-12 h-12 rounded-2xl bg-cyan-500/15 text-cyan-400 flex items-center justify-center mx-auto">
-                  {prefs.activeNav === 'pinned' ? (
-                    <Pin className="w-6 h-6" />
+              <div className="py-16 px-4 text-center max-w-sm mx-auto space-y-3 animate-fade-up">
+                <div className="w-12 h-12 rounded-2xl bg-muted-fill text-muted flex items-center justify-center mx-auto">
+                  {isTrashView ? (
+                    <Trash2 className="w-5 h-5" />
                   ) : (
-                    <FolderInput className="w-6 h-6" />
+                    <FolderOpen className="w-5 h-5" />
                   )}
                 </div>
-                <h3 className="font-bold text-base">Nothing here yet</h3>
-                <p className="text-xs text-secondary">
-                  Type a note in Quick Capture above, drop any file onto the page, or pick a template to get started.
+                <h2 className="text-[16px] font-semibold text-primary">
+                  {searchQuery || categoryFilter !== 'all'
+                    ? 'No matching items'
+                    : isTrashView
+                      ? 'Trash is empty'
+                      : 'Nothing here yet'}
+                </h2>
+                <p className="text-[13px] text-muted leading-relaxed">
+                  {searchQuery || categoryFilter !== 'all'
+                    ? 'Try a different search word or clear your active filters.'
+                    : isTrashView
+                      ? 'Deleted items will appear here so you can restore them anytime.'
+                      : 'Write a quick note above, drop any file onto this window, or start from a template.'}
                 </p>
+                {searchQuery || categoryFilter !== 'all' ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setCategoryFilter('all');
+                    }}
+                    className="btn-secondary px-4 py-2 rounded-lg text-[13px] mt-1"
+                  >
+                    Clear filters
+                  </button>
+                ) : (
+                  !isTrashView && (
+                    <div className="flex items-center justify-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={handleNewNote}
+                        className="btn-primary px-3.5 py-2 rounded-lg text-[13px] flex items-center gap-1.5"
+                      >
+                        <FileText className="w-3.5 h-3.5" /> New note
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowTemplates(true)}
+                        className="btn-secondary px-3.5 py-2 rounded-lg text-[13px]"
+                      >
+                        Templates
+                      </button>
+                    </div>
+                  )
+                )}
               </div>
             ) : (
-              <div
-                className={
-                  prefs.viewMode === 'grid'
-                    ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4'
-                    : 'space-y-2.5'
-                }
-              >
-                {visibleItems.map((item) => (
-                  <ItemCard
-                    key={item.id}
-                    item={item}
-                    folders={folders}
-                    viewMode={prefs.viewMode}
-                    selected={selectedIds.includes(item.id)}
-                    onToggleSelect={toggleSelect}
-                    onOpen={(it) => setEditingItemId(it.id)}
-                    onToggleStar={(id) => {
-                      const cur = items.find((i) => i.id === id);
-                      if (cur) updateItem(id, { starred: !cur.starred });
-                    }}
-                    onTogglePin={(id) => {
-                      const cur = items.find((i) => i.id === id);
-                      if (cur) updateItem(id, { pinned: !cur.pinned });
-                    }}
-                    onDuplicate={duplicateItem}
-                    onTrash={(id) => trashItems([id])}
-                    onRestore={(id) => restoreItems([id])}
-                    onPermanentDelete={(id) => permanentDeleteItems([id])}
-                    onToggleChecklistLine={toggleChecklistLine}
-                  />
-                ))}
+              <div className="space-y-6 animate-fade-up">
+                {shouldSplitPinned && (
+                  <section className="space-y-2.5">
+                    <div className="section-label px-0.5">Pinned</div>
+                    <div className={layoutClass}>{pinnedGroup.map(renderItemCard)}</div>
+                  </section>
+                )}
+
+                <section className="space-y-2.5">
+                  {shouldSplitPinned && (
+                    <div className="section-label px-0.5">Recent</div>
+                  )}
+                  <div className={layoutClass}>{otherGroup.map(renderItemCard)}</div>
+                </section>
               </div>
             )}
           </div>
         </main>
       </div>
 
-      {/* Full-Screen Item Editor */}
+      {/* Floating Bottom Bulk Action Bar */}
+      {selectedIds.length > 0 && (
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 bg-elevated border border-default shadow-modal rounded-2xl px-3.5 py-2 animate-scale-in max-w-[94vw]">
+          <span className="text-[13px] font-semibold text-primary tabular-nums whitespace-nowrap pr-1">
+            {selectedIds.length} selected
+          </span>
+
+          <span className="h-4 w-px bg-[var(--border-subtle)]" />
+
+          <button
+            type="button"
+            onClick={() => {
+              const sel = items.filter((i) => selectedIds.includes(i.id));
+              exportItemsAsZIP(sel, folders, 'OmniVault-Selection');
+              pushToast(`Exported ${sel.length} items as ZIP`, 'success');
+            }}
+            className="btn-ghost px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <Archive className="w-3.5 h-3.5" /> ZIP
+          </button>
+
+          {folders.length > 0 && !isTrashView && (
+            <select
+              defaultValue=""
+              onChange={(e) => {
+                if (e.target.value) {
+                  moveItemsToFolder(selectedIds, e.target.value === 'none' ? null : e.target.value);
+                  setSelectedIds([]);
+                }
+              }}
+              className="field-input rounded-lg px-2 py-1.5 text-[12.5px] text-secondary cursor-pointer"
+            >
+              <option value="" disabled className="bg-surface">
+                Move to…
+              </option>
+              <option value="none" className="bg-surface">
+                Unfiled
+              </option>
+              {folders.map((f) => (
+                <option key={f.id} value={f.id} className="bg-surface">
+                  {f.name}
+                </option>
+              ))}
+            </select>
+          )}
+
+          {isTrashView ? (
+            <button
+              type="button"
+              onClick={() => {
+                restoreItems(selectedIds);
+                setSelectedIds([]);
+              }}
+              className="px-2.5 py-1.5 rounded-lg bg-emerald-500/15 text-emerald-500 text-[12.5px] font-medium flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <RotateCcw className="w-3.5 h-3.5" /> Restore
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                trashItems(selectedIds);
+                setSelectedIds([]);
+              }}
+              className="px-2.5 py-1.5 rounded-lg bg-rose-500/15 text-rose-400 text-[12.5px] font-medium flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Trash2 className="w-3.5 h-3.5" /> Trash
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setSelectedIds([])}
+            className="btn-ghost p-1.5 rounded-lg"
+            title="Clear selection"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Item Editor */}
       {editingItem && (
         <ItemEditorModal
           item={editingItem}
@@ -500,6 +706,7 @@ export function App() {
       {showCommandPalette && (
         <CommandPaletteModal
           items={items}
+          theme={prefs.theme}
           onClose={() => setShowCommandPalette(false)}
           onOpenItem={(it) => setEditingItemId(it.id)}
           onNewNote={handleNewNote}
@@ -527,7 +734,7 @@ export function App() {
               folderId: activeFolderId,
               tags: ['sketch'],
             });
-            pushToast('Sketch saved to vault!', 'success');
+            pushToast('Sketch saved', 'success');
           }}
         />
       )}
@@ -540,7 +747,7 @@ export function App() {
         />
       )}
 
-      {/* Share Link */}
+      {/* Share & Sync */}
       {shareTargetItem !== undefined && (
         <ShareModal
           item={shareTargetItem}
@@ -549,26 +756,28 @@ export function App() {
         />
       )}
 
-      {/* Help Guide */}
+      {/* Help */}
       {showHelp && <HelpModal onClose={() => setShowHelp(false)} />}
 
-      {/* Toasts */}
-      <div className="fixed bottom-4 right-4 z-[60] space-y-2 pointer-events-none">
+      {/* Minimal Toasts */}
+      <div className="fixed bottom-5 right-5 z-[60] space-y-2 pointer-events-none">
         {toasts.map((t) => (
           <div
             key={t.id}
-            className="px-4 py-2.5 rounded-xl bg-sidebar border border-strong shadow-xl text-xs font-medium text-primary flex items-center gap-2"
+            className="px-3.5 py-2.5 rounded-xl bg-elevated border border-default shadow-popover text-[13px] font-medium text-primary flex items-center gap-2 animate-fade-up"
           >
             <span
-              className={`w-2 h-2 rounded-full ${
-                t.tone === 'success'
-                  ? 'bg-emerald-400'
-                  : t.tone === 'warning'
-                    ? 'bg-amber-400'
-                    : t.tone === 'error'
-                      ? 'bg-rose-400'
-                      : 'bg-cyan-400'
-              }`}
+              className="w-2 h-2 rounded-full shrink-0"
+              style={{
+                backgroundColor:
+                  t.tone === 'success'
+                    ? 'var(--success)'
+                    : t.tone === 'warning'
+                      ? 'var(--warning)'
+                      : t.tone === 'error'
+                        ? 'var(--danger)'
+                        : 'var(--accent)',
+              }}
             />
             <span>{t.text}</span>
           </div>

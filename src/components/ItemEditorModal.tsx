@@ -1,21 +1,23 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   ArrowUpDown,
   Bold,
+  Check,
   CheckSquare,
   Code,
-  Columns,
   Copy,
   Download,
-  Eye,
   Heading,
   History,
   Italic,
   List,
   Maximize2,
   Minimize2,
+  MoreHorizontal,
   Pin,
   Plus,
+  Quote,
   RotateCcw,
   Save,
   Share2,
@@ -25,7 +27,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { CATEGORIES } from '../constants/categories';
+import { CATEGORIES, getCategoryMeta } from '../constants/categories';
 import type { CategoryId, VaultFolder, VaultItem } from '../types/vault';
 import {
   exportOriginal,
@@ -40,6 +42,7 @@ import {
   parseCSV,
   serializeCSV,
 } from '../utils/exporters';
+import { formatRelativeTime } from '../utils/format';
 
 interface ItemEditorModalProps {
   item: VaultItem;
@@ -49,6 +52,126 @@ interface ItemEditorModalProps {
   onTrash: (id: string) => void;
   onShareItem: (item: VaultItem) => void;
   onToast: (msg: string, tone?: 'info' | 'success' | 'warning' | 'error') => void;
+}
+
+type EditorTab = 'write' | 'split' | 'preview';
+type EditorFont = 'sans' | 'serif' | 'mono';
+
+const EDITOR_FONT_KEY = 'omnivault_editor_font';
+
+function renderInlineMarkdown(text: string): React.ReactNode[] {
+  const parts = text.split(/(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^)]+\))/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**')) {
+      return <strong key={idx}>{part.slice(2, -2)}</strong>;
+    }
+    if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+      return <em key={idx}>{part.slice(1, -1)}</em>;
+    }
+    if (part.startsWith('`') && part.endsWith('`')) {
+      return <code key={idx}>{part.slice(1, -1)}</code>;
+    }
+    const linkMatch = part.match(/^\[([^\]]+)\]\((https?:\/\/[^)]+)\)$/);
+    if (linkMatch) {
+      return (
+        <a key={idx} href={linkMatch[2]} target="_blank" rel="noopener noreferrer">
+          {linkMatch[1]}
+        </a>
+      );
+    }
+    return part;
+  });
+}
+
+function MarkdownPreview({
+  src,
+  font,
+  onToggleLine,
+}: {
+  src: string;
+  font: EditorFont;
+  onToggleLine: (lineIdx: number) => void;
+}) {
+  const lines = (src || '').split(/\r?\n/);
+  const nodes: React.ReactNode[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+
+    // Fenced code block
+    if (line.trim().startsWith('```')) {
+      const codeLines: string[] = [];
+      const start = i;
+      i++;
+      while (i < lines.length && !lines[i].trim().startsWith('```')) {
+        codeLines.push(lines[i]);
+        i++;
+      }
+      nodes.push(
+        <pre key={`code-${start}`}>
+          <code>{codeLines.join('\n')}</code>
+        </pre>
+      );
+      i++;
+      continue;
+    }
+
+    if (/^---+$/.test(line.trim())) {
+      nodes.push(<hr key={`hr-${i}`} />);
+    } else if (line.startsWith('# ')) {
+      nodes.push(<h1 key={i}>{renderInlineMarkdown(line.slice(2))}</h1>);
+    } else if (line.startsWith('## ')) {
+      nodes.push(<h2 key={i}>{renderInlineMarkdown(line.slice(3))}</h2>);
+    } else if (line.startsWith('### ')) {
+      nodes.push(<h3 key={i}>{renderInlineMarkdown(line.slice(4))}</h3>);
+    } else if (line.startsWith('> ')) {
+      nodes.push(<blockquote key={i}>{renderInlineMarkdown(line.slice(2))}</blockquote>);
+    } else {
+      const checkMatch = line.match(/^\s*[-*]\s*\[([ xX])\]\s*(.*)$/);
+      if (checkMatch) {
+        const done = checkMatch[1].toLowerCase() === 'x';
+        const lineIndex = i;
+        nodes.push(
+          <label
+            key={i}
+            className="flex items-start gap-2.5 py-1 cursor-pointer hover:text-primary transition"
+          >
+            <input
+              type="checkbox"
+              checked={done}
+              onChange={() => onToggleLine(lineIndex)}
+              className="mt-1 accent-[var(--accent)] rounded shrink-0"
+            />
+            <span className={done ? 'line-through text-muted' : ''}>
+              {renderInlineMarkdown(checkMatch[2])}
+            </span>
+          </label>
+        );
+      } else if (/^\s*[-*]\s+/.test(line)) {
+        nodes.push(
+          <li key={i} className="ml-5 list-disc py-0.5">
+            {renderInlineMarkdown(line.replace(/^\s*[-*]\s+/, ''))}
+          </li>
+        );
+      } else if (!line.trim()) {
+        nodes.push(<div key={i} className="h-2" />);
+      } else {
+        nodes.push(<p key={i}>{renderInlineMarkdown(line)}</p>);
+      }
+    }
+    i++;
+  }
+
+  return (
+    <div
+      className={`ov-prose ${
+        font === 'serif' ? 'is-serif' : font === 'mono' ? 'is-mono' : ''
+      }`}
+    >
+      {nodes.length ? nodes : <p className="text-muted">Nothing to preview yet.</p>}
+    </div>
+  );
 }
 
 export function ItemEditorModal({
@@ -61,12 +184,74 @@ export function ItemEditorModal({
   onToast,
 }: ItemEditorModalProps) {
   const [zenMode, setZenMode] = useState(false);
-  const [splitPreview, setSplitPreview] = useState(false);
+  const [editorTab, setEditorTab] = useState<EditorTab>('write');
+  const [editorFont, setEditorFont] = useState<EditorFont>(() => {
+    try {
+      const saved = localStorage.getItem(EDITOR_FONT_KEY);
+      if (saved === 'serif' || saved === 'mono' || saved === 'sans') return saved;
+    } catch {
+      // ignore
+    }
+    return item.type === 'code' ? 'mono' : 'sans';
+  });
   const [showHistory, setShowHistory] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [tagInput, setTagInput] = useState('');
   const [sortColAsc, setSortColAsc] = useState<{ col: number; asc: boolean } | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const exportRef = useRef<HTMLDivElement | null>(null);
+  const moreRef = useRef<HTMLDivElement | null>(null);
+
+  const catMeta = getCategoryMeta(item.category);
+
+  // Stop speech synthesis cleanly on close/unmount
+  useEffect(() => {
+    return () => {
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    };
+  }, []);
+
+  // Outside click for menus
+  useEffect(() => {
+    const onOutside = (e: MouseEvent) => {
+      if (exportRef.current && !exportRef.current.contains(e.target as Node)) setExportOpen(false);
+      if (moreRef.current && !moreRef.current.contains(e.target as Node)) setMoreOpen(false);
+    };
+    document.addEventListener('mousedown', onOutside);
+    return () => document.removeEventListener('mousedown', onOutside);
+  }, []);
+
+  // Layered Escape + Ctrl/Cmd+S snapshot shortcut
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        onUpdate(item.id, {}, 'Saved snapshot');
+        onToast('Saved & snapshot created', 'success');
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        if (exportOpen) setExportOpen(false);
+        else if (moreOpen) setMoreOpen(false);
+        else if (showHistory) setShowHistory(false);
+        else onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [exportOpen, moreOpen, showHistory, onClose, onUpdate, item.id, onToast]);
+
+  const changeFont = (next: EditorFont) => {
+    setEditorFont(next);
+    try {
+      localStorage.setItem(EDITOR_FONT_KEY, next);
+    } catch {
+      // ignore
+    }
+  };
 
   const wordCount = useMemo(() => {
     const t = (item.content || '').trim();
@@ -90,9 +275,21 @@ export function ItemEditorModal({
     });
   };
 
+  const toggleLineCheckbox = (lineIdx: number) => {
+    const lines = (item.content || '').split(/\r?\n/);
+    const line = lines[lineIdx];
+    if (line === undefined) return;
+    if (/^(\s*[-*]\s*)\[ \]/.test(line)) {
+      lines[lineIdx] = line.replace(/^(\s*[-*]\s*)\[ \]/, '$1[x]');
+    } else if (/^(\s*[-*]\s*)\[[xX]\]/.test(line)) {
+      lines[lineIdx] = line.replace(/^(\s*[-*]\s*)\[[xX]\]/, '$1[ ]');
+    }
+    onUpdate(item.id, { content: lines.join('\n') });
+  };
+
   const toggleSpeak = () => {
     if (!('speechSynthesis' in window)) {
-      onToast('Read Aloud is not supported in this browser.', 'warning');
+      onToast('Read aloud is not supported in this browser', 'warning');
       return;
     }
     if (speaking) {
@@ -138,13 +335,18 @@ export function ItemEditorModal({
 
   const addCsvRow = () => {
     const cols = csvRows[0]?.length || 2;
-    const next = [...csvRows, Array(cols).fill('')];
-    onUpdate(item.id, { content: serializeCSV(next) });
+    onUpdate(item.id, { content: serializeCSV([...csvRows, Array(cols).fill('')]) });
+  };
+
+  const deleteCsvRow = (rIdx: number) => {
+    if (csvRows.length <= 2 || rIdx === 0) return;
+    onUpdate(item.id, { content: serializeCSV(csvRows.filter((_, idx) => idx !== rIdx)) });
   };
 
   const addCsvCol = () => {
-    const next = csvRows.map((row, idx) => [...row, idx === 0 ? `Col ${row.length + 1}` : '']);
-    onUpdate(item.id, { content: serializeCSV(next) });
+    onUpdate(item.id, {
+      content: serializeCSV(csvRows.map((row, idx) => [...row, idx === 0 ? `Column ${row.length + 1}` : ''])),
+    });
   };
 
   const sortCsvByColumn = (colIdx: number) => {
@@ -165,119 +367,102 @@ export function ItemEditorModal({
     onUpdate(item.id, { content: serializeCSV([header, ...body]) });
   };
 
-  const renderSimpleMarkdownPreview = (src: string) => {
-    return src.split(/\r?\n/).map((line, i) => {
-      if (line.startsWith('# ')) {
-        return (
-          <h1 key={i} className="text-xl font-bold mt-3 mb-1.5 text-primary">
-            {line.slice(2)}
-          </h1>
-        );
-      }
-      if (line.startsWith('## ')) {
-        return (
-          <h2 key={i} className="text-lg font-bold mt-2.5 mb-1 text-primary">
-            {line.slice(3)}
-          </h2>
-        );
-      }
-      if (line.startsWith('### ')) {
-        return (
-          <h3 key={i} className="text-base font-semibold mt-2 mb-1 text-primary">
-            {line.slice(4)}
-          </h3>
-        );
-      }
-      const checkMatch = line.match(/^\s*[-*]\s*\[([ xX])\]\s*(.*)$/);
-      if (checkMatch) {
-        const done = checkMatch[1].toLowerCase() === 'x';
-        return (
-          <div key={i} className="flex items-center gap-2 py-0.5 text-sm">
-            <input type="checkbox" readOnly checked={done} className="accent-cyan-400" />
-            <span className={done ? 'line-through text-muted' : 'text-secondary'}>
-              {checkMatch[2]}
-            </span>
-          </div>
-        );
-      }
-      if (/^\s*[-*]\s+/.test(line)) {
-        return (
-          <li key={i} className="ml-5 list-disc text-sm text-secondary py-0.5">
-            {line.replace(/^\s*[-*]\s+/, '')}
-          </li>
-        );
-      }
-      if (!line.trim()) return <div key={i} className="h-2" />;
-      return (
-        <p key={i} className="text-sm text-secondary leading-relaxed">
-          {line}
-        </p>
-      );
-    });
-  };
+  const exportOptions = [
+    { label: 'PDF Document', ext: 'PDF', fn: () => exportToPDF(item) },
+    { label: 'PowerPoint Slides', ext: 'PPTX', fn: () => exportToPPTX(item) },
+    { label: 'Spreadsheet', ext: 'CSV', fn: () => exportToCSV(item) },
+    { label: 'Word Document', ext: 'DOC', fn: () => exportToDOC(item) },
+    { label: 'Markdown', ext: 'MD', fn: () => exportToMD(item) },
+    { label: 'Web Page', ext: 'HTML', fn: () => exportToHTML(item) },
+    { label: 'Plain Text', ext: 'TXT', fn: () => exportToTXT(item) },
+    { label: 'Raw Data', ext: 'JSON', fn: () => exportToJSON(item) },
+  ];
+
+  const isTextEditor = !(
+    (item.type === 'image' && item.dataUrl) ||
+    (item.type === 'pdf' && item.dataUrl) ||
+    item.type === 'csv'
+  );
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-0 sm:p-4">
+    <div
+      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[3px] flex items-center justify-center p-0 sm:p-5"
+      onClick={onClose}
+    >
       <div
-        className={`bg-sidebar border border-subtle shadow-2xl flex flex-col w-full ${
-          zenMode ? 'h-full max-w-none rounded-none' : 'h-full sm:h-[92vh] sm:max-w-6xl sm:rounded-2xl'
-        } overflow-hidden`}
+        onClick={(e) => e.stopPropagation()}
+        className={`bg-surface border border-default shadow-modal flex flex-col w-full overflow-hidden animate-scale-in ${
+          zenMode
+            ? 'h-full max-w-none rounded-none border-0'
+            : 'h-[100dvh] sm:h-[90vh] sm:max-w-5xl sm:rounded-2xl'
+        }`}
       >
-        {/* Top Bar */}
-        <div className="px-4 py-3 border-b border-subtle flex flex-wrap items-center justify-between gap-2 bg-card/60">
-          <div className="flex items-center gap-2 flex-1 min-w-[200px]">
-            <input
-              type="text"
-              value={item.title}
-              onChange={(e) => onUpdate(item.id, { title: e.target.value })}
-              className="flex-1 bg-transparent font-bold text-base sm:text-lg text-primary focus:outline-none border-b border-transparent focus:border-cyan-500 pb-0.5"
-              placeholder="Untitled item..."
-            />
-            <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 font-medium shrink-0">
-              Auto-Saved
-            </span>
+        {/* Single Clean Top Bar */}
+        <div className="h-14 px-3 sm:px-4 border-b border-subtle flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={onClose}
+              className="btn-ghost px-2 py-1.5 rounded-lg text-[13px] font-medium flex items-center gap-1.5"
+              title="Close (Esc)"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span className="hidden sm:inline">Back</span>
+            </button>
+
+            <span className="h-4 w-px bg-[var(--border-subtle)] hidden sm:block" />
+
+            {/* Subtle Category & Folder Breadcrumb Selectors */}
+            <div className="hidden md:flex items-center gap-1.5 text-[12.5px]">
+              <span
+                className="w-2 h-2 rounded-full shrink-0"
+                style={{ backgroundColor: catMeta.dot }}
+              />
+              <select
+                value={item.category}
+                onChange={(e) => onUpdate(item.id, { category: e.target.value as CategoryId })}
+                aria-label="Category"
+                className="bg-transparent text-secondary hover:text-primary font-medium focus:outline-none cursor-pointer rounded-md px-1 py-0.5 hover:bg-muted-fill"
+              >
+                {CATEGORIES.map((c) => (
+                  <option key={c.id} value={c.id} className="bg-surface text-primary">
+                    {c.short}
+                  </option>
+                ))}
+              </select>
+
+              <span className="text-muted">/</span>
+
+              <select
+                value={item.folderId || ''}
+                onChange={(e) => onUpdate(item.id, { folderId: e.target.value || null })}
+                aria-label="Folder"
+                className="bg-transparent text-secondary hover:text-primary focus:outline-none cursor-pointer rounded-md px-1 py-0.5 hover:bg-muted-fill"
+              >
+                <option value="" className="bg-surface text-primary">
+                  Unfiled
+                </option>
+                {folders.map((f) => (
+                  <option key={f.id} value={f.id} className="bg-surface text-primary">
+                    {f.name}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                onUpdate(item.id, {}, 'Manual Snapshot');
-                onToast('Saved version snapshot!', 'success');
-              }}
-              title="Save Version Snapshot"
-              className="btn-ghost px-2.5 py-1.5 rounded-lg text-xs flex items-center gap-1"
-            >
-              <Save className="w-3.5 h-3.5 text-cyan-400" />
-              <span className="hidden sm:inline">Snapshot</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowHistory((v) => !v)}
-              title="Version History"
-              className={`btn-ghost px-2.5 py-1.5 rounded-lg text-xs flex items-center gap-1 ${
-                showHistory ? 'border-cyan-500 text-cyan-400' : ''
-              }`}
-            >
-              <History className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">History ({item.versions.length})</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={toggleSpeak}
-              title="Read Aloud (TTS)"
-              className={`btn-ghost p-1.5 rounded-lg ${speaking ? 'text-cyan-400 border-cyan-500' : ''}`}
-            >
-              {speaking ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-            </button>
+          {/* Right Actions */}
+          <div className="flex items-center gap-1 shrink-0">
+            <span className="hidden sm:inline-flex items-center gap-1.5 text-[12px] text-muted mr-1.5">
+              <Check className="w-3.5 h-3.5 text-emerald-500" />
+              Saved
+            </span>
 
             <button
               type="button"
               onClick={() => onUpdate(item.id, { pinned: !item.pinned })}
-              title={item.pinned ? 'Unpin' : 'Pin to top'}
-              className={`btn-ghost p-1.5 rounded-lg ${item.pinned ? 'text-cyan-400' : ''}`}
+              title={item.pinned ? 'Unpin' : 'Pin'}
+              className={`btn-ghost p-2 rounded-lg ${item.pinned ? 'is-active' : ''}`}
             >
               <Pin className="w-4 h-4" />
             </button>
@@ -286,7 +471,7 @@ export function ItemEditorModal({
               type="button"
               onClick={() => onUpdate(item.id, { starred: !item.starred })}
               title={item.starred ? 'Unstar' : 'Star'}
-              className={`btn-ghost p-1.5 rounded-lg ${item.starred ? 'text-amber-400' : ''}`}
+              className={`btn-ghost p-2 rounded-lg ${item.starred ? 'text-amber-400' : ''}`}
             >
               <Star className={`w-4 h-4 ${item.starred ? 'fill-amber-400' : ''}`} />
             </button>
@@ -294,215 +479,264 @@ export function ItemEditorModal({
             <button
               type="button"
               onClick={() => onShareItem(item)}
-              title="Share Link"
-              className="btn-ghost p-1.5 rounded-lg text-emerald-400"
+              title="Share link"
+              className="btn-ghost p-2 rounded-lg"
             >
               <Share2 className="w-4 h-4" />
             </button>
 
-            <button
-              type="button"
-              onClick={() => setZenMode((z) => !z)}
-              title={zenMode ? 'Exit Zen Mode' : 'Zen Focus Mode'}
-              className="btn-ghost p-1.5 rounded-lg"
-            >
-              {zenMode ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                onTrash(item.id);
-                onClose();
-              }}
-              title="Move to Trash"
-              className="btn-ghost p-1.5 rounded-lg hover:text-rose-400"
-            >
-              <Trash2 className="w-4 h-4" />
-            </button>
-
-            <button
-              type="button"
-              onClick={onClose}
-              title="Close Editor (Esc)"
-              className="btn-ghost p-1.5 rounded-lg"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-
-        {/* Metadata + Universal Exporters Bar */}
-        {!zenMode && (
-          <div className="px-4 py-2.5 border-b border-subtle bg-input/50 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex flex-wrap items-center gap-2">
-              <select
-                value={item.category}
-                onChange={(e) => onUpdate(item.id, { category: e.target.value as CategoryId })}
-                className="bg-card border border-subtle rounded-lg px-2.5 py-1 text-xs text-primary focus:outline-none focus:border-cyan-500"
+            {/* Export Dropdown */}
+            <div className="relative" ref={exportRef}>
+              <button
+                type="button"
+                onClick={() => setExportOpen((v) => !v)}
+                className="btn-secondary h-8 px-2.5 rounded-lg text-[12.5px] flex items-center gap-1.5"
               >
-                {CATEGORIES.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.id}
-                  </option>
-                ))}
-              </select>
+                <Download className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Export</span>
+              </button>
 
-              <select
-                value={item.folderId || ''}
-                onChange={(e) => onUpdate(item.id, { folderId: e.target.value || null })}
-                className="bg-card border border-subtle rounded-lg px-2.5 py-1 text-xs text-primary focus:outline-none focus:border-cyan-500"
-              >
-                <option value="">No Folder</option>
-                {folders.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.name}
-                  </option>
-                ))}
-              </select>
-
-              <form onSubmit={addTag} className="flex items-center gap-1">
-                <input
-                  type="text"
-                  value={tagInput}
-                  onChange={(e) => setTagInput(e.target.value)}
-                  placeholder="+ Add tag"
-                  className="w-24 bg-card border border-subtle rounded-lg px-2 py-1 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
-                />
-              </form>
-
-              {item.tags.map((t) => (
-                <span
-                  key={t}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-card border border-subtle text-[11px] text-secondary"
-                >
-                  #{t}
-                  <button
-                    type="button"
-                    onClick={() => removeTag(t)}
-                    className="hover:text-rose-400"
-                  >
-                    ×
-                  </button>
-                </span>
-              ))}
+              {exportOpen && (
+                <div className="absolute right-0 mt-1.5 w-52 rounded-xl bg-elevated border border-default shadow-popover p-1.5 z-50 animate-scale-in">
+                  {exportOptions.map((opt) => (
+                    <button
+                      key={opt.ext}
+                      type="button"
+                      onClick={() => {
+                        opt.fn();
+                        onToast(`Exported ${opt.ext}`, 'success');
+                        setExportOpen(false);
+                      }}
+                      className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[13px] text-primary hover:bg-muted-fill transition text-left"
+                    >
+                      <span>{opt.label}</span>
+                      <span className="text-[11px] font-mono text-muted">{opt.ext}</span>
+                    </button>
+                  ))}
+                  {item.dataUrl && (
+                    <>
+                      <div className="my-1 border-t border-subtle" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          exportOriginal(item);
+                          setExportOpen(false);
+                        }}
+                        className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[13px] text-accent hover:bg-muted-fill transition text-left font-medium"
+                      >
+                        <span>Original file</span>
+                        <Download className="w-3.5 h-3.5" />
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
             </div>
 
-            {/* Universal Export Buttons */}
-            <div className="flex flex-wrap items-center gap-1">
-              <span className="text-[11px] text-muted mr-1 flex items-center gap-1">
-                <Download className="w-3 h-3" /> Export:
-              </span>
-              {[
-                { label: 'PDF', fn: () => exportToPDF(item) },
-                { label: 'PPTX', fn: () => exportToPPTX(item) },
-                { label: 'CSV', fn: () => exportToCSV(item) },
-                { label: 'DOC', fn: () => exportToDOC(item) },
-                { label: 'MD', fn: () => exportToMD(item) },
-                { label: 'TXT', fn: () => exportToTXT(item) },
-                { label: 'HTML', fn: () => exportToHTML(item) },
-                { label: 'JSON', fn: () => exportToJSON(item) },
-              ].map((exp) => (
-                <button
-                  key={exp.label}
-                  type="button"
-                  onClick={() => {
-                    exp.fn();
-                    onToast(`Downloaded ${exp.label}`, 'success');
-                  }}
-                  className="px-2 py-1 rounded-md bg-card border border-subtle hover:border-cyan-500 text-[11px] font-medium text-secondary hover:text-primary transition"
-                >
-                  {exp.label}
-                </button>
-              ))}
-              {item.dataUrl && (
-                <button
-                  type="button"
-                  onClick={() => exportOriginal(item)}
-                  className="px-2 py-1 rounded-md bg-cyan-500/15 border border-cyan-500/30 text-[11px] font-medium text-cyan-300"
-                >
-                  Original
-                </button>
+            {/* More Dropdown */}
+            <div className="relative" ref={moreRef}>
+              <button
+                type="button"
+                onClick={() => setMoreOpen((v) => !v)}
+                title="More actions"
+                className="btn-ghost p-2 rounded-lg"
+              >
+                <MoreHorizontal className="w-4 h-4" />
+              </button>
+
+              {moreOpen && (
+                <div className="absolute right-0 mt-1.5 w-52 rounded-xl bg-elevated border border-default shadow-popover p-1.5 z-50 animate-scale-in">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUpdate(item.id, {}, 'Manual snapshot');
+                      onToast('Snapshot saved', 'success');
+                      setMoreOpen(false);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] text-primary hover:bg-muted-fill transition"
+                  >
+                    <Save className="w-4 h-4 text-muted" /> Save snapshot
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowHistory((v) => !v);
+                      setMoreOpen(false);
+                    }}
+                    className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-[13px] text-primary hover:bg-muted-fill transition"
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <History className="w-4 h-4 text-muted" /> Version history
+                    </span>
+                    <span className="text-[11px] text-muted tabular-nums">
+                      {item.versions.length}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(item.content || '');
+                      onToast('Copied to clipboard', 'success');
+                      setMoreOpen(false);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] text-primary hover:bg-muted-fill transition"
+                  >
+                    <Copy className="w-4 h-4 text-muted" /> Copy content
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      toggleSpeak();
+                      setMoreOpen(false);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] text-primary hover:bg-muted-fill transition"
+                  >
+                    {speaking ? (
+                      <VolumeX className="w-4 h-4 text-muted" />
+                    ) : (
+                      <Volume2 className="w-4 h-4 text-muted" />
+                    )}
+                    {speaking ? 'Stop reading' : 'Read aloud'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setZenMode((z) => !z);
+                      setMoreOpen(false);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] text-primary hover:bg-muted-fill transition"
+                  >
+                    {zenMode ? (
+                      <Minimize2 className="w-4 h-4 text-muted" />
+                    ) : (
+                      <Maximize2 className="w-4 h-4 text-muted" />
+                    )}
+                    {zenMode ? 'Exit full screen' : 'Full screen focus'}
+                  </button>
+                  <div className="my-1 border-t border-subtle" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onTrash(item.id);
+                      onClose();
+                    }}
+                    className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] text-rose-400 hover:bg-rose-500/10 transition"
+                  >
+                    <Trash2 className="w-4 h-4" /> Move to trash
+                  </button>
+                </div>
               )}
             </div>
           </div>
-        )}
+        </div>
 
-        {/* Editor Body */}
+        {/* Main Body + Optional History Drawer */}
         <div className="flex-1 flex min-h-0 overflow-hidden">
           <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+            {/* Image Viewer */}
             {item.type === 'image' && item.dataUrl ? (
-              <div className="flex-1 overflow-auto p-6 flex flex-col items-center justify-center gap-4 bg-app/50">
+              <div className="flex-1 overflow-y-auto p-6 flex flex-col items-center gap-5 bg-app/50">
+                <input
+                  type="text"
+                  value={item.title}
+                  onChange={(e) => onUpdate(item.id, { title: e.target.value })}
+                  className="w-full max-w-2xl bg-transparent text-2xl font-semibold tracking-tight text-primary text-center focus:outline-none"
+                  placeholder="Untitled image"
+                />
                 <img
                   src={item.dataUrl}
                   alt={item.title}
-                  className="max-h-[65vh] rounded-2xl border border-subtle shadow-lg"
+                  className="max-h-[60vh] rounded-xl border border-subtle shadow-sm"
                 />
                 <textarea
                   value={item.content}
                   onChange={(e) => onUpdate(item.id, { content: e.target.value })}
-                  placeholder="Add notes or caption for this image (auto-saves)..."
-                  className="w-full max-w-2xl h-24 bg-input border border-subtle rounded-xl p-3 text-sm text-primary focus:outline-none focus:border-cyan-500"
+                  placeholder="Add a caption or notes…"
+                  className="field-input w-full max-w-2xl h-24 rounded-xl p-3.5 text-sm resize-none"
                 />
               </div>
             ) : item.type === 'pdf' && item.dataUrl ? (
-              <div className="flex-1 flex flex-col">
+              <div className="flex-1 flex flex-col min-h-0">
                 <iframe title={item.title} src={item.dataUrl} className="w-full flex-1 border-0" />
               </div>
             ) : item.type === 'csv' ? (
-              <div className="flex-1 flex flex-col overflow-hidden p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
+              /* Crisp CSV Spreadsheet Editor */
+              <div className="flex-1 flex flex-col min-h-0 p-4 sm:p-6 gap-4 overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <input
+                    type="text"
+                    value={item.title}
+                    onChange={(e) => onUpdate(item.id, { title: e.target.value })}
+                    className="flex-1 min-w-[200px] bg-transparent text-xl sm:text-2xl font-semibold tracking-tight text-primary focus:outline-none"
+                    placeholder="Untitled spreadsheet"
+                  />
+                  <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
                       onClick={addCsvRow}
-                      className="btn-ghost px-3 py-1.5 rounded-lg text-xs flex items-center gap-1"
+                      className="btn-secondary h-8 px-2.5 rounded-lg text-xs flex items-center gap-1"
                     >
-                      <Plus className="w-3.5 h-3.5 text-emerald-400" /> Add Row
+                      <Plus className="w-3.5 h-3.5" /> Row
                     </button>
                     <button
                       type="button"
                       onClick={addCsvCol}
-                      className="btn-ghost px-3 py-1.5 rounded-lg text-xs flex items-center gap-1"
+                      className="btn-secondary h-8 px-2.5 rounded-lg text-xs flex items-center gap-1"
                     >
-                      <Plus className="w-3.5 h-3.5 text-cyan-400" /> Add Column
+                      <Plus className="w-3.5 h-3.5" /> Column
                     </button>
                   </div>
-                  <span className="text-xs text-muted">
-                    Click column headers to sort • Edits auto-save live
-                  </span>
                 </div>
 
-                <div className="flex-1 overflow-auto border border-subtle rounded-xl bg-input">
-                  <table className="w-full border-collapse text-xs">
+                <div className="flex-1 overflow-auto rounded-xl border border-subtle bg-input">
+                  <table className="w-full border-collapse text-[13px]">
                     <tbody>
                       {csvRows.map((row, rIdx) => (
-                        <tr key={rIdx} className={rIdx === 0 ? 'bg-card font-semibold sticky top-0 z-10' : 'border-t border-subtle'}>
-                          <td className="px-2 py-1.5 text-muted text-[10px] border-r border-subtle w-8 text-center">
+                        <tr
+                          key={rIdx}
+                          className={`group ${
+                            rIdx === 0
+                              ? 'bg-surface font-semibold sticky top-0 z-10'
+                              : 'border-t border-subtle hover:bg-muted-fill'
+                          }`}
+                        >
+                          <td className="px-2 py-2 text-muted text-[11px] border-r border-subtle w-10 text-center tabular-nums">
                             {rIdx === 0 ? '#' : rIdx}
                           </td>
                           {row.map((cell, cIdx) => (
-                            <td key={cIdx} className="border-r border-subtle min-w-[120px]">
+                            <td key={cIdx} className="border-r border-subtle min-w-[130px]">
                               <div className="flex items-center">
                                 <input
                                   type="text"
                                   value={cell}
                                   onChange={(e) => updateCsvCell(rIdx, cIdx, e.target.value)}
-                                  className="w-full bg-transparent px-2.5 py-1.5 text-primary focus:outline-none focus:bg-card"
+                                  className="w-full bg-transparent px-3 py-2 text-primary focus:outline-none focus:bg-[var(--accent-soft)] tabular-nums"
                                 />
                                 {rIdx === 0 && (
                                   <button
                                     type="button"
                                     onClick={() => sortCsvByColumn(cIdx)}
-                                    title="Sort by column"
-                                    className="p-1 text-muted hover:text-cyan-400 shrink-0"
+                                    title="Sort column"
+                                    className="p-1.5 text-muted hover:text-primary shrink-0"
                                   >
-                                    <ArrowUpDown className="w-3 h-3" />
+                                    <ArrowUpDown className="w-3.5 h-3.5" />
                                   </button>
                                 )}
                               </div>
                             </td>
                           ))}
+                          <td className="w-9 text-center">
+                            {rIdx > 0 && csvRows.length > 2 && (
+                              <button
+                                type="button"
+                                onClick={() => deleteCsvRow(rIdx)}
+                                title="Delete row"
+                                className="opacity-0 group-hover:opacity-100 p-1 text-muted hover:text-rose-400 transition"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -510,150 +744,276 @@ export function ItemEditorModal({
                 </div>
               </div>
             ) : (
+              /* Clean Document Editor */
               <>
-                {/* Rich Markdown Formatting Toolbar */}
-                <div className="px-4 py-2 border-b border-subtle bg-card/40 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1">
+                {/* Quiet Formatting & Mode Bar */}
+                <div className="px-3 sm:px-6 py-2 border-b border-subtle flex items-center justify-between gap-2 shrink-0 overflow-x-auto no-scrollbar">
+                  <div className="flex items-center gap-0.5 shrink-0">
                     <button
                       type="button"
                       onClick={() => insertFormat('**', '**')}
                       title="Bold"
-                      className="p-1.5 rounded-lg hover:bg-input text-secondary hover:text-primary"
+                      className="btn-ghost p-1.5 rounded-md"
                     >
-                      <Bold className="w-4 h-4" />
+                      <Bold className="w-3.5 h-3.5" />
                     </button>
                     <button
                       type="button"
                       onClick={() => insertFormat('*', '*')}
                       title="Italic"
-                      className="p-1.5 rounded-lg hover:bg-input text-secondary hover:text-primary"
+                      className="btn-ghost p-1.5 rounded-md"
                     >
-                      <Italic className="w-4 h-4" />
+                      <Italic className="w-3.5 h-3.5" />
                     </button>
                     <button
                       type="button"
                       onClick={() => insertFormat('## ')}
                       title="Heading"
-                      className="p-1.5 rounded-lg hover:bg-input text-secondary hover:text-primary"
+                      className="btn-ghost p-1.5 rounded-md"
                     >
-                      <Heading className="w-4 h-4" />
+                      <Heading className="w-3.5 h-3.5" />
                     </button>
                     <button
                       type="button"
                       onClick={() => insertFormat('- ')}
-                      title="Bullet List"
-                      className="p-1.5 rounded-lg hover:bg-input text-secondary hover:text-primary"
+                      title="Bullet list"
+                      className="btn-ghost p-1.5 rounded-md"
                     >
-                      <List className="w-4 h-4" />
+                      <List className="w-3.5 h-3.5" />
                     </button>
                     <button
                       type="button"
                       onClick={() => insertFormat('- [ ] ')}
-                      title="Checklist Item"
-                      className="p-1.5 rounded-lg hover:bg-input text-secondary hover:text-primary"
+                      title="Checklist item"
+                      className="btn-ghost p-1.5 rounded-md"
                     >
-                      <CheckSquare className="w-4 h-4" />
+                      <CheckSquare className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => insertFormat('> ')}
+                      title="Quote"
+                      className="btn-ghost p-1.5 rounded-md"
+                    >
+                      <Quote className="w-3.5 h-3.5" />
                     </button>
                     <button
                       type="button"
                       onClick={() => insertFormat('`', '`')}
-                      title="Inline Code"
-                      className="p-1.5 rounded-lg hover:bg-input text-secondary hover:text-primary"
+                      title="Inline code"
+                      className="btn-ghost p-1.5 rounded-md"
                     >
-                      <Code className="w-4 h-4" />
+                      <Code className="w-3.5 h-3.5" />
                     </button>
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        navigator.clipboard?.writeText(item.content || '');
-                        onToast('Copied content to clipboard', 'success');
-                      }}
-                      className="btn-ghost px-2.5 py-1 rounded-lg text-xs flex items-center gap-1"
-                    >
-                      <Copy className="w-3.5 h-3.5" /> Copy
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSplitPreview((p) => !p)}
-                      className={`btn-ghost px-2.5 py-1 rounded-lg text-xs flex items-center gap-1 ${
-                        splitPreview ? 'border-cyan-500 text-cyan-400' : ''
-                      }`}
-                    >
-                      {splitPreview ? <Columns className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                      {splitPreview ? 'Split Preview' : 'Live Preview'}
-                    </button>
+                  {/* Typography + Mode Switch */}
+                  <div className="flex items-center gap-2 shrink-0">
+                    <div className="hidden md:inline-flex rounded-lg bg-input border border-subtle p-0.5">
+                      {(
+                        [
+                          { id: 'sans', label: 'Sans' },
+                          { id: 'serif', label: 'Serif' },
+                          { id: 'mono', label: 'Mono' },
+                        ] as { id: EditorFont; label: string }[]
+                      ).map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => changeFont(f.id)}
+                          title={`Switch font to ${f.label}`}
+                          className={`px-2 py-1 rounded-md text-[11.5px] font-medium transition ${
+                            f.id === 'serif' ? 'font-serif-editor' : f.id === 'mono' ? 'font-mono' : ''
+                          } ${
+                            editorFont === f.id
+                              ? 'bg-surface text-primary shadow-sm'
+                              : 'text-muted hover:text-primary'
+                          }`}
+                        >
+                          {f.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="inline-flex rounded-lg bg-input border border-subtle p-0.5 shrink-0">
+                      {(['write', 'split', 'preview'] as EditorTab[]).map((tab) => (
+                        <button
+                          key={tab}
+                          type="button"
+                          onClick={() => setEditorTab(tab)}
+                          className={`px-2.5 py-1 rounded-md text-[12px] font-medium capitalize transition ${
+                            tab === 'split' ? 'hidden sm:inline-block' : ''
+                          } ${
+                            editorTab === tab
+                              ? 'bg-surface text-primary shadow-sm'
+                              : 'text-muted hover:text-primary'
+                          }`}
+                        >
+                          {tab}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
 
-                {/* Textarea + Optional Live Split Preview */}
+                {/* Writing Canvas */}
                 <div className="flex-1 flex min-h-0 overflow-hidden">
-                  <textarea
-                    ref={textareaRef}
-                    value={item.content}
-                    onChange={(e) => onUpdate(item.id, { content: e.target.value })}
-                    placeholder="Start writing... Everything auto-saves locally and syncs across tabs in real time."
-                    className={`flex-1 h-full resize-none bg-transparent p-5 text-sm leading-relaxed text-primary focus:outline-none ${
-                      item.type === 'code' ? 'font-mono text-xs' : ''
-                    } ${splitPreview ? 'border-r border-subtle' : ''}`}
-                  />
-                  {splitPreview && (
-                    <div className="flex-1 h-full overflow-y-auto p-5 bg-app/40">
-                      {renderSimpleMarkdownPreview(item.content)}
+                  {/* Write Pane */}
+                  {editorTab !== 'preview' && (
+                    <div
+                      className={`flex-1 flex flex-col min-w-0 overflow-y-auto ${
+                        editorTab === 'split' ? 'border-r border-subtle' : ''
+                      }`}
+                    >
+                      <div
+                        className={`flex-1 flex flex-col w-full mx-auto px-5 sm:px-8 pt-7 pb-10 ${
+                          editorTab === 'split' ? 'max-w-none' : 'max-w-[68ch]'
+                        }`}
+                      >
+                        <input
+                          type="text"
+                          value={item.title}
+                          onChange={(e) => onUpdate(item.id, { title: e.target.value })}
+                          placeholder="Untitled"
+                          className={`w-full bg-transparent text-2xl sm:text-[30px] font-bold tracking-tight text-primary placeholder:text-muted focus:outline-none mb-2 ${
+                            editorFont === 'serif' ? 'font-serif-editor' : ''
+                          }`}
+                        />
+
+                        {/* Inline Tags */}
+                        <div className="flex flex-wrap items-center gap-1.5 mb-5">
+                          {item.tags.map((t) => (
+                            <span
+                              key={t}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-muted-fill text-[12px] text-secondary"
+                            >
+                              #{t}
+                              <button
+                                type="button"
+                                onClick={() => removeTag(t)}
+                                className="hover:text-rose-400"
+                                aria-label={`Remove tag ${t}`}
+                              >
+                                ×
+                              </button>
+                            </span>
+                          ))}
+                          <form onSubmit={addTag} className="inline-flex">
+                            <input
+                              type="text"
+                              value={tagInput}
+                              onChange={(e) => setTagInput(e.target.value)}
+                              placeholder="+ Add tag"
+                              className="bg-transparent text-[12px] text-secondary placeholder:text-muted w-24 focus:outline-none focus:text-primary"
+                            />
+                          </form>
+                        </div>
+
+                        <textarea
+                          ref={textareaRef}
+                          value={item.content}
+                          onChange={(e) => onUpdate(item.id, { content: e.target.value })}
+                          placeholder="Start writing…"
+                          className={`flex-1 min-h-[260px] w-full resize-none bg-transparent text-primary placeholder:text-muted focus:outline-none ${
+                            editorFont === 'serif'
+                              ? 'font-serif-editor text-[17.5px] leading-[1.78]'
+                              : editorFont === 'mono' || item.type === 'code'
+                                ? 'font-mono text-[13px] leading-[1.68]'
+                                : 'text-[15.5px] leading-[1.75]'
+                          }`}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Preview Pane */}
+                  {(editorTab === 'preview' || editorTab === 'split') && (
+                    <div className="flex-1 overflow-y-auto bg-app/35">
+                      <div
+                        className={`mx-auto px-5 sm:px-8 pt-7 pb-10 ${
+                          editorTab === 'split' ? 'max-w-none' : 'max-w-[68ch]'
+                        }`}
+                      >
+                        <h1
+                          className={`text-2xl sm:text-[30px] font-bold tracking-tight text-primary mb-4 ${
+                            editorFont === 'serif' ? 'font-serif-editor' : ''
+                          }`}
+                        >
+                          {item.title || 'Untitled'}
+                        </h1>
+                        <MarkdownPreview
+                          src={item.content}
+                          font={editorFont}
+                          onToggleLine={toggleLineCheckbox}
+                        />
+                      </div>
                     </div>
                   )}
                 </div>
-
-                {/* Live Word/Char Status Footer */}
-                <div className="px-4 py-1.5 border-t border-subtle bg-card/40 flex items-center justify-between text-[11px] text-muted">
-                  <span>
-                    {wordCount} words • {charCount} chars • ~{Math.max(1, Math.ceil(wordCount / 200))} min read
-                  </span>
-                  <span>Last updated: {new Date(item.updatedAt).toLocaleTimeString()}</span>
-                </div>
               </>
+            )}
+
+            {/* Quiet Bottom Status Line */}
+            {isTextEditor && (
+              <div className="h-9 px-4 sm:px-6 border-t border-subtle flex items-center justify-between text-[11.5px] text-muted shrink-0">
+                <span className="tabular-nums">
+                  {wordCount} words · {charCount} chars · ~{Math.max(1, Math.ceil(wordCount / 220))} min read
+                </span>
+                <span className="tabular-nums">Edited {formatRelativeTime(item.updatedAt)}</span>
+              </div>
             )}
           </div>
 
-          {/* Version History Drawer */}
+          {/* Slide-over Version History */}
           {showHistory && (
-            <div className="w-72 border-l border-subtle bg-card/50 flex flex-col overflow-hidden shrink-0">
-              <div className="p-3 border-b border-subtle flex items-center justify-between">
-                <span className="font-semibold text-xs">Version History</span>
-                <button type="button" onClick={() => setShowHistory(false)} className="text-muted hover:text-primary">
+            <aside className="w-72 border-l border-subtle bg-sidebar flex flex-col shrink-0">
+              <div className="px-4 py-3 border-b border-subtle flex items-center justify-between">
+                <span className="text-[13px] font-semibold text-primary">Version History</span>
+                <button
+                  type="button"
+                  onClick={() => setShowHistory(false)}
+                  className="btn-ghost p-1 rounded-md"
+                >
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>
-              <div className="flex-1 overflow-y-auto p-2.5 space-y-2">
+              <div className="flex-1 overflow-y-auto p-3 space-y-2">
                 {item.versions.length === 0 ? (
-                  <div className="text-xs text-muted text-center py-6">
-                    No snapshots yet. Click <strong>Snapshot</strong> in the top bar to save a restore point.
-                  </div>
+                  <p className="text-[12.5px] text-muted text-center py-8 leading-relaxed">
+                    No snapshots yet. Save one from the <strong>More</strong> menu to keep a restore point.
+                  </p>
                 ) : (
                   item.versions.map((ver) => (
-                    <div key={ver.id} className="p-2.5 rounded-xl bg-input border border-subtle space-y-1.5">
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="font-medium text-cyan-400">{ver.label || 'Snapshot'}</span>
-                        <span className="text-muted">{new Date(ver.savedAt).toLocaleTimeString()}</span>
+                    <div
+                      key={ver.id}
+                      className="p-3 rounded-xl bg-surface border border-subtle space-y-2"
+                    >
+                      <div className="flex items-center justify-between text-[11.5px]">
+                        <span className="font-medium text-primary">{ver.label || 'Snapshot'}</span>
+                        <span className="text-muted tabular-nums">
+                          {formatRelativeTime(ver.savedAt)}
+                        </span>
                       </div>
-                      <p className="text-[11px] text-secondary line-clamp-2">{ver.content}</p>
+                      <p className="text-[12px] text-muted line-clamp-2">{ver.content}</p>
                       <button
                         type="button"
                         onClick={() => {
-                          onUpdate(item.id, { title: ver.title, content: ver.content }, 'Before Restore');
-                          onToast('Restored version!', 'success');
+                          onUpdate(
+                            item.id,
+                            { title: ver.title, content: ver.content },
+                            'Before restore'
+                          );
+                          onToast('Version restored', 'success');
                         }}
-                        className="w-full py-1 rounded-lg bg-card hover:bg-card-hover text-[11px] font-medium text-emerald-400 flex items-center justify-center gap-1"
+                        className="btn-secondary w-full py-1.5 rounded-lg text-[12px] flex items-center justify-center gap-1.5"
                       >
-                        <RotateCcw className="w-3 h-3" /> Restore This Version
+                        <RotateCcw className="w-3 h-3" /> Restore
                       </button>
                     </div>
                   ))
                 )}
               </div>
-            </div>
+            </aside>
           )}
         </div>
       </div>

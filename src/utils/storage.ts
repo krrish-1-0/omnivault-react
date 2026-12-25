@@ -8,7 +8,10 @@ const LOCAL_FALLBACK_KEY = 'omnivault_react_workspace_v4';
 export const SYNC_CHANNEL_NAME = 'omnivault_react_live_sync';
 const CLOUD_SYNC_URL = 'https://omnivault-sync.krrishkaptan.workers.dev/state';
 
-function getVaultKey(): string {
+let cloudPushTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingCloudState: WorkspaceState | null = null;
+
+export function getVaultKey(): string {
   try {
     const params = new URLSearchParams(window.location.search);
     const v = params.get('vault');
@@ -19,35 +22,65 @@ function getVaultKey(): string {
   return 'default';
 }
 
+export function getVaultSyncUrl(key?: string): string {
+  const vault = (key || getVaultKey()).trim() || 'default';
+  const url = new URL(window.location.origin + window.location.pathname);
+  url.searchParams.set('vault', vault);
+  return url.toString();
+}
+
 async function fetchCloudState(): Promise<WorkspaceState | null> {
   try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
     const res = await fetch(`${CLOUD_SYNC_URL}?vault=${encodeURIComponent(getVaultKey())}`, {
       method: 'GET',
       cache: 'no-store',
+      signal: controller.signal,
     });
+    clearTimeout(timeout);
     if (!res.ok) return null;
     const data = (await res.json()) as { found?: boolean; state?: WorkspaceState | null };
     if (data?.found && data.state && Array.isArray(data.state.items)) {
       return data.state;
     }
   } catch {
-    // Offline or unreachable — fall back to local storage
+    // Offline or unreachable — fall back gracefully to local copy
   }
   return null;
 }
 
-function pushCloudState(state: WorkspaceState): void {
+function flushCloudPush(): void {
+  if (!pendingCloudState) return;
+  const payload = pendingCloudState;
+  pendingCloudState = null;
   try {
     void fetch(`${CLOUD_SYNC_URL}?vault=${encodeURIComponent(getVaultKey())}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(state),
+      body: JSON.stringify(payload),
+      keepalive: true,
     }).catch(() => {
-      // ignore network error; local copy is already saved
+      // ignore network errors; local copy is already saved
     });
   } catch {
     // ignore
   }
+}
+
+function scheduleCloudPush(state: WorkspaceState): void {
+  pendingCloudState = state;
+  if (cloudPushTimer) clearTimeout(cloudPushTimer);
+  cloudPushTimer = setTimeout(() => {
+    cloudPushTimer = null;
+    flushCloudPush();
+  }, 800);
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeunload', () => {
+    if (pendingCloudState) flushCloudPush();
+  });
 }
 
 export function generateId(prefix = 'id'): string {
@@ -60,19 +93,19 @@ export function createStarterState(): WorkspaceState {
   const folderFinanceId = generateId('fld');
 
   const folders: VaultFolder[] = [
-    { id: folderWorkId, name: 'Projects & Ideas', color: '#22d3ee', createdAt: now },
-    { id: folderFinanceId, name: 'Finance & Budgets', color: '#34d399', createdAt: now },
+    { id: folderWorkId, name: 'Projects', color: '#4c8dff', createdAt: now },
+    { id: folderFinanceId, name: 'Finance', color: '#10b981', createdAt: now },
   ];
 
   const items: VaultItem[] = [
     {
       id: generateId('item'),
-      title: 'Welcome to OmniVault React v4',
-      content: `# Welcome to OmniVault React\n\nEverything you type, draw, speak, or drop here **auto-saves instantly** to IndexedDB and **auto-updates live** across every view and browser tab.\n\n## Highlights\n- [x] Instant IndexedDB + localStorage persistence\n- [x] Live cross-tab sync via BroadcastChannel\n- [ ] Try dragging this card onto a sidebar folder\n- [ ] Press Ctrl+K to open the Command Palette`,
+      title: 'Welcome to OmniVault',
+      content: `# Welcome to OmniVault\n\nEverything you write, paste, sketch, or upload **saves automatically** on this device and syncs live across tabs.\n\n## Quick tips\n- [x] Instant IndexedDB + cloud backup\n- [x] Clean reading, board, and insights views\n- [ ] Drag any card onto a sidebar folder to organize it\n- [ ] Press Ctrl+K to jump anywhere fast`,
       type: 'note',
       category: 'Documents & Notes',
       folderId: folderWorkId,
-      tags: ['welcome', 'guide'],
+      tags: ['guide'],
       starred: true,
       pinned: true,
       trashed: false,
@@ -97,8 +130,8 @@ export function createStarterState(): WorkspaceState {
     },
     {
       id: generateId('item'),
-      title: 'Quick Launch Checklist',
-      content: `# Weekly Sprint Tasks\n\n- [x] Set up React + TypeScript workspace\n- [ ] Record voice memo using microphone\n- [ ] Sketch architecture diagram in Sketchpad\n- [ ] Export backup ZIP or PDF report`,
+      title: 'Weekly Sprint Checklist',
+      content: `# Weekly Sprint Tasks\n\n- [x] Set up OmniVault workspace\n- [ ] Record a quick voice note\n- [ ] Sketch an idea in the Sketchpad\n- [ ] Export a backup ZIP or PDF report`,
       type: 'note',
       category: 'Tasks & Plans',
       folderId: folderWorkId,
@@ -144,29 +177,22 @@ function openDB(): Promise<IDBDatabase> {
   });
 }
 
-export async function loadWorkspaceState(): Promise<WorkspaceState> {
+async function readLocalState(): Promise<WorkspaceState | null> {
   try {
     const db = await openDB();
-    const record = await new Promise<{ key: string; value: WorkspaceState } | undefined>((resolve, reject) => {
-      const tx = db.transaction(STORE_STATE, 'readonly');
-      const req = tx.objectStore(STORE_STATE).get(STATE_KEY);
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-    });
-    if (record?.value && Array.isArray(record.value.items)) {
-      const cloud = await fetchCloudState();
-      if (cloud) {
-        return cloud;
+    const record = await new Promise<{ key: string; value: WorkspaceState } | undefined>(
+      (resolve, reject) => {
+        const tx = db.transaction(STORE_STATE, 'readonly');
+        const req = tx.objectStore(STORE_STATE).get(STATE_KEY);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
       }
+    );
+    if (record?.value && Array.isArray(record.value.items)) {
       return record.value;
     }
   } catch {
     // Fallback to localStorage
-  }
-
-  const cloudFallback = await fetchCloudState();
-  if (cloudFallback) {
-    return cloudFallback;
   }
 
   try {
@@ -180,13 +206,34 @@ export async function loadWorkspaceState(): Promise<WorkspaceState> {
   } catch {
     // ignore
   }
+  return null;
+}
+
+export async function loadWorkspaceState(): Promise<WorkspaceState> {
+  const local = await readLocalState();
+  const cloud = await fetchCloudState();
+
+  if (local && cloud) {
+    // Prefer whichever copy has the newer timestamp
+    return (cloud.lastSyncedAt || 0) >= (local.lastSyncedAt || 0) ? cloud : local;
+  }
+  if (cloud) {
+    await saveWorkspaceState(cloud, { skipCloud: true });
+    return cloud;
+  }
+  if (local) {
+    return local;
+  }
 
   const starter = createStarterState();
   await saveWorkspaceState(starter);
   return starter;
 }
 
-export async function saveWorkspaceState(state: WorkspaceState): Promise<void> {
+export async function saveWorkspaceState(
+  state: WorkspaceState,
+  options?: { skipCloud?: boolean }
+): Promise<void> {
   try {
     localStorage.setItem(LOCAL_FALLBACK_KEY, JSON.stringify(state));
   } catch {
@@ -205,7 +252,9 @@ export async function saveWorkspaceState(state: WorkspaceState): Promise<void> {
     // ignore
   }
 
-  pushCloudState(state);
+  if (!options?.skipCloud) {
+    scheduleCloudPush(state);
+  }
 }
 
 export function encodeShareHash(payload: unknown): string {

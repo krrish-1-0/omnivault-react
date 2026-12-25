@@ -1,27 +1,38 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Archive,
   BarChart3,
   Check,
+  ChevronDown,
+  ChevronRight,
   Columns3,
   Download,
-  Folder,
   FolderPlus,
+  HelpCircle,
   LayoutGrid,
+  Moon,
+  MoreHorizontal,
   Pencil,
   Pin,
+  Share2,
   Star,
+  Sun,
   Trash2,
   Upload,
+  Vault,
   X,
 } from 'lucide-react';
 import { CATEGORIES } from '../constants/categories';
+import type { SyncStatus } from '../hooks/useWorkspace';
 import type { ActiveNav, CategoryId, VaultFolder, VaultItem } from '../types/vault';
-import { CategoryIcon } from './CategoryIcon';
 
 interface SidebarProps {
   open: boolean;
+  collapsed: boolean;
   onClose: () => void;
+  syncStatus: SyncStatus;
+  theme: 'dark' | 'light';
+  onToggleTheme: () => void;
   activeNav: ActiveNav;
   onSelectNav: (nav: ActiveNav) => void;
   items: VaultItem[];
@@ -33,11 +44,17 @@ interface SidebarProps {
   onExportAllZip: () => void;
   onExportBackupJson: () => void;
   onImportBackupJson: (file: File) => void;
+  onOpenSyncModal: () => void;
+  onOpenHelp: () => void;
 }
 
 export function Sidebar({
   open,
+  collapsed,
   onClose,
+  syncStatus,
+  theme,
+  onToggleTheme,
   activeNav,
   onSelectNav,
   items,
@@ -49,12 +66,27 @@ export function Sidebar({
   onExportAllZip,
   onExportBackupJson,
   onImportBackupJson,
+  onOpenSyncModal,
+  onOpenHelp,
 }: SidebarProps) {
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
+  const [categoriesOpen, setCategoriesOpen] = useState(true);
+  const [backupOpen, setBackupOpen] = useState(false);
+  const backupRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const onOutside = (e: MouseEvent) => {
+      if (backupRef.current && !backupRef.current.contains(e.target as Node)) {
+        setBackupOpen(false);
+      }
+    };
+    if (backupOpen) document.addEventListener('mousedown', onOutside);
+    return () => document.removeEventListener('mousedown', onOutside);
+  }, [backupOpen]);
 
   const activeItems = items.filter((i) => !i.trashed);
   const starredCount = activeItems.filter((i) => i.starred).length;
@@ -63,7 +95,6 @@ export function Sidebar({
 
   const categoryCount = (catId: CategoryId) =>
     activeItems.filter((i) => i.category === catId).length;
-
   const folderCount = (folderId: string) =>
     activeItems.filter((i) => i.folderId === folderId).length;
 
@@ -87,138 +118,151 @@ export function Sidebar({
     setRenamingId(null);
   };
 
+  const primaryNav: { id: ActiveNav; label: string; icon: React.ReactNode; count?: number }[] = [
+    {
+      id: 'all',
+      label: 'All Items',
+      icon: <LayoutGrid className="w-4 h-4 nav-icon shrink-0" />,
+      count: activeItems.length,
+    },
+    {
+      id: 'pinned',
+      label: 'Pinned',
+      icon: <Pin className="w-4 h-4 nav-icon shrink-0" />,
+      count: pinnedCount || undefined,
+    },
+    {
+      id: 'starred',
+      label: 'Starred',
+      icon: <Star className="w-4 h-4 nav-icon shrink-0" />,
+      count: starredCount || undefined,
+    },
+    {
+      id: 'board',
+      label: 'Board',
+      icon: <Columns3 className="w-4 h-4 nav-icon shrink-0" />,
+    },
+    {
+      id: 'insights',
+      label: 'Insights',
+      icon: <BarChart3 className="w-4 h-4 nav-icon shrink-0" />,
+    },
+    {
+      id: 'trash',
+      label: 'Trash',
+      icon: <Trash2 className="w-4 h-4 nav-icon shrink-0" />,
+      count: trashCount || undefined,
+    },
+  ];
+
   return (
     <>
       {open && (
         <div
           onClick={onClose}
-          className="fixed inset-0 bg-black/50 z-30 lg:hidden"
+          className="fixed inset-0 bg-black/50 backdrop-blur-[2px] z-30 lg:hidden"
         />
       )}
 
       <aside
-        className={`fixed lg:static inset-y-0 left-0 z-40 w-64 max-w-[82vw] bg-sidebar border-r border-subtle flex flex-col transform transition-transform duration-200 ${
+        className={`fixed lg:static inset-y-0 left-0 z-40 w-[248px] max-w-[84vw] bg-sidebar border-r border-subtle flex flex-col shrink-0 transition-transform duration-200 ease-out ${
           open ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
-        }`}
+        } ${collapsed ? 'lg:hidden' : ''}`}
       >
-        <div className="p-3.5 border-b border-subtle flex items-center justify-between lg:hidden">
-          <span className="font-bold text-sm">Workspace Navigation</span>
-          <button type="button" onClick={onClose} className="p-1.5 rounded-lg btn-ghost">
+        {/* Brand Header */}
+        <div className="h-14 px-4 flex items-center justify-between border-b border-subtle shrink-0">
+          <button
+            type="button"
+            onClick={() => handleSelect('all')}
+            className="flex items-center gap-2.5 min-w-0 text-left"
+          >
+            <span className="w-8 h-8 rounded-lg btn-primary flex items-center justify-center shrink-0 shadow-sm">
+              <Vault className="w-4 h-4" />
+            </span>
+            <div className="leading-none min-w-0">
+              <div className="text-[14.5px] font-semibold tracking-tight text-primary truncate">
+                OmniVault
+              </div>
+              <div className="flex items-center gap-1.5 mt-1 text-[11px] text-muted">
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    syncStatus === 'saving'
+                      ? 'bg-amber-400 animate-sync-pulse'
+                      : syncStatus === 'loading'
+                        ? 'bg-blue-400 animate-sync-pulse'
+                        : 'bg-emerald-500'
+                  }`}
+                />
+                <span>
+                  {syncStatus === 'saving'
+                    ? 'Saving…'
+                    : syncStatus === 'loading'
+                      ? 'Syncing…'
+                      : 'All saved'}
+                </span>
+              </div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="lg:hidden btn-ghost p-1.5 rounded-lg"
+            aria-label="Close sidebar"
+          >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-3.5 flex-1 overflow-y-auto space-y-5">
-          {/* Workspace Views */}
+        {/* Scrollable Navigation */}
+        <div className="flex-1 overflow-y-auto px-3 py-4 space-y-6">
+          {/* Library */}
           <div>
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-muted px-2.5 mb-1.5">
-              Workspace
+            <div className="px-2.5 mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">
+              Library
             </div>
             <nav className="space-y-0.5">
-              <button
-                type="button"
-                onClick={() => handleSelect('all')}
-                className={`nav-item w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-sm ${
-                  activeNav === 'all' ? 'active' : ''
-                }`}
-              >
-                <span className="flex items-center gap-2.5">
-                  <LayoutGrid className="w-4 h-4" /> All Items
-                </span>
-                <span className="text-xs px-1.5 py-0.5 rounded-md bg-input text-muted">
-                  {activeItems.length}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleSelect('pinned')}
-                className={`nav-item w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-sm ${
-                  activeNav === 'pinned' ? 'active' : ''
-                }`}
-              >
-                <span className="flex items-center gap-2.5">
-                  <Pin className="w-4 h-4 text-cyan-400" /> Pinned
-                </span>
-                <span className="text-xs px-1.5 py-0.5 rounded-md bg-input text-muted">
-                  {pinnedCount}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleSelect('starred')}
-                className={`nav-item w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-sm ${
-                  activeNav === 'starred' ? 'active' : ''
-                }`}
-              >
-                <span className="flex items-center gap-2.5">
-                  <Star className="w-4 h-4 text-amber-400" /> Starred
-                </span>
-                <span className="text-xs px-1.5 py-0.5 rounded-md bg-input text-muted">
-                  {starredCount}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleSelect('board')}
-                className={`nav-item w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-sm ${
-                  activeNav === 'board' ? 'active' : ''
-                }`}
-              >
-                <span className="flex items-center gap-2.5">
-                  <Columns3 className="w-4 h-4 text-indigo-400" /> Category Board
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleSelect('insights')}
-                className={`nav-item w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-sm ${
-                  activeNav === 'insights' ? 'active' : ''
-                }`}
-              >
-                <span className="flex items-center gap-2.5">
-                  <BarChart3 className="w-4 h-4 text-cyan-400" /> Insights
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleSelect('trash')}
-                className={`nav-item w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-sm ${
-                  activeNav === 'trash' ? 'active' : ''
-                }`}
-              >
-                <span className="flex items-center gap-2.5">
-                  <Trash2 className="w-4 h-4 text-rose-400" /> Trash Bin
-                </span>
-                <span className="text-xs px-1.5 py-0.5 rounded-md bg-input text-muted">
-                  {trashCount}
-                </span>
-              </button>
+              {primaryNav.map((entry) => (
+                <button
+                  key={entry.id}
+                  type="button"
+                  onClick={() => handleSelect(entry.id)}
+                  className={`nav-row w-full flex items-center justify-between px-2.5 py-2 ${
+                    activeNav === entry.id ? 'is-active' : ''
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    {entry.icon}
+                    <span className="truncate">{entry.label}</span>
+                  </span>
+                  {entry.count !== undefined && (
+                    <span className="text-[11.5px] text-muted tabular-nums font-medium">
+                      {entry.count}
+                    </span>
+                  )}
+                </button>
+              ))}
             </nav>
           </div>
 
           {/* Folders */}
           <div>
-            <div className="flex items-center justify-between px-2.5 mb-1.5">
+            <div className="px-2.5 mb-1.5 flex items-center justify-between">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
                 Folders
               </span>
               <button
                 type="button"
                 onClick={() => setCreatingFolder((v) => !v)}
-                title="Create New Folder"
-                className="text-cyan-400 hover:text-cyan-300 p-1 rounded-md hover:bg-card transition"
+                title="New folder"
+                className="btn-ghost p-1 rounded-md text-muted hover:text-primary"
               >
-                <FolderPlus className="w-4 h-4" />
+                <FolderPlus className="w-3.5 h-3.5" />
               </button>
             </div>
 
             {creatingFolder && (
-              <div className="flex items-center gap-1 px-2 mb-2">
+              <div className="flex items-center gap-1.5 px-1.5 mb-2">
                 <input
                   autoFocus
                   type="text"
@@ -226,185 +270,266 @@ export function Sidebar({
                   onChange={(e) => setNewFolderName(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') submitNewFolder();
-                    if (e.key === 'Escape') setCreatingFolder(false);
+                    if (e.key === 'Escape') {
+                      setCreatingFolder(false);
+                      setNewFolderName('');
+                    }
                   }}
-                  placeholder="Folder name..."
-                  className="flex-1 min-w-0 bg-input border border-subtle rounded-lg px-2 py-1 text-xs text-primary focus:outline-none focus:border-cyan-500"
+                  placeholder="Folder name…"
+                  className="field-input flex-1 min-w-0 rounded-lg px-2.5 py-1.5 text-xs"
                 />
                 <button
                   type="button"
                   onClick={submitNewFolder}
-                  className="p-1 rounded-md bg-cyan-500 text-white"
+                  className="btn-primary p-1.5 rounded-lg"
+                  title="Create folder"
                 >
                   <Check className="w-3.5 h-3.5" />
                 </button>
               </div>
             )}
 
-            <div className="space-y-0.5">
-              {folders.map((folder) => {
-                const navKey: ActiveNav = `folder:${folder.id}`;
-                const isActive = activeNav === navKey;
-                const isDragOver = dragOverFolderId === folder.id;
+            {folders.length === 0 && !creatingFolder ? (
+              <button
+                type="button"
+                onClick={() => setCreatingFolder(true)}
+                className="w-full text-left px-2.5 py-2 text-xs text-muted hover:text-primary rounded-lg border border-dashed border-subtle transition"
+              >
+                + Create your first folder
+              </button>
+            ) : (
+              <div className="space-y-0.5">
+                {folders.map((folder) => {
+                  const navKey: ActiveNav = `folder:${folder.id}`;
+                  const isActive = activeNav === navKey;
+                  const isDragOver = dragOverFolderId === folder.id;
+                  const count = folderCount(folder.id);
 
-                return (
-                  <div
-                    key={folder.id}
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      setDragOverFolderId(folder.id);
-                    }}
-                    onDragLeave={() => setDragOverFolderId(null)}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      setDragOverFolderId(null);
-                      const itemId = e.dataTransfer.getData('text/omnivault-item');
-                      if (itemId) onDropItemToFolder(itemId, folder.id);
-                    }}
-                    className={`group flex items-center justify-between px-2.5 py-1.5 rounded-xl text-sm transition ${
-                      isDragOver
-                        ? 'ring-2 ring-cyan-400 bg-cyan-500/15'
-                        : isActive
-                          ? 'nav-item active'
-                          : 'nav-item'
-                    }`}
-                  >
-                    {renamingId === folder.id ? (
-                      <div className="flex items-center gap-1 flex-1 min-w-0">
-                        <input
-                          autoFocus
-                          type="text"
-                          value={renameValue}
-                          onChange={(e) => setRenameValue(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') submitRename(folder.id);
-                            if (e.key === 'Escape') setRenamingId(null);
-                          }}
-                          className="flex-1 min-w-0 bg-input border border-subtle rounded-md px-1.5 py-0.5 text-xs text-primary focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => submitRename(folder.id)}
-                          className="p-1 text-emerald-400"
-                        >
-                          <Check className="w-3 h-3" />
-                        </button>
-                      </div>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => handleSelect(navKey)}
-                          className="flex items-center gap-2 min-w-0 flex-1 text-left"
-                        >
-                          <Folder className="w-4 h-4 shrink-0" style={{ color: folder.color }} />
-                          <span className="truncate">{folder.name}</span>
-                        </button>
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setRenamingId(folder.id);
-                              setRenameValue(folder.name);
+                  return (
+                    <div
+                      key={folder.id}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setDragOverFolderId(folder.id);
+                      }}
+                      onDragLeave={() => setDragOverFolderId(null)}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        setDragOverFolderId(null);
+                        const itemId = e.dataTransfer.getData('text/omnivault-item');
+                        if (itemId) onDropItemToFolder(itemId, folder.id);
+                      }}
+                      className={`group nav-row flex items-center justify-between px-2.5 py-1.5 ${
+                        isDragOver
+                          ? 'ring-2 ring-[var(--accent)] bg-[var(--accent-soft)]'
+                          : isActive
+                            ? 'is-active'
+                            : ''
+                      }`}
+                    >
+                      {renamingId === folder.id ? (
+                        <div className="flex items-center gap-1 flex-1 min-w-0">
+                          <input
+                            autoFocus
+                            type="text"
+                            value={renameValue}
+                            onChange={(e) => setRenameValue(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') submitRename(folder.id);
+                              if (e.key === 'Escape') setRenamingId(null);
                             }}
-                            title="Rename folder"
-                            className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-input text-muted hover:text-primary transition"
-                          >
-                            <Pencil className="w-3 h-3" />
-                          </button>
+                            className="field-input flex-1 min-w-0 rounded-md px-2 py-0.5 text-xs"
+                          />
                           <button
                             type="button"
-                            onClick={() => onDeleteFolder(folder.id)}
-                            title="Delete folder"
-                            className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-input text-muted hover:text-rose-400 transition"
+                            onClick={() => submitRename(folder.id)}
+                            className="p-1 text-emerald-500"
                           >
-                            <Trash2 className="w-3 h-3" />
+                            <Check className="w-3.5 h-3.5" />
                           </button>
-                          <span className="text-xs px-1.5 py-0.5 rounded-md bg-input text-muted">
-                            {folderCount(folder.id)}
-                          </span>
                         </div>
-                      </>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleSelect(navKey)}
+                            className="flex items-center gap-2.5 min-w-0 flex-1 text-left py-0.5"
+                          >
+                            <span
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                              style={{ backgroundColor: folder.color }}
+                            />
+                            <span className="truncate">{folder.name}</span>
+                          </button>
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRenamingId(folder.id);
+                                setRenameValue(folder.name);
+                              }}
+                              title="Rename folder"
+                              className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-muted-fill text-muted hover:text-primary transition"
+                            >
+                              <Pencil className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onDeleteFolder(folder.id)}
+                              title="Delete folder"
+                              className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-muted-fill text-muted hover:text-rose-400 transition"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                            {count > 0 && (
+                              <span className="text-[11.5px] text-muted tabular-nums font-medium pl-1">
+                                {count}
+                              </span>
+                            )}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
-          {/* Auto-Categories */}
+          {/* Categories (collapsible) */}
           <div>
-            <div className="flex items-center justify-between px-2.5 mb-1.5">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-                Auto-Categories
-              </span>
-              <span className="text-[10px] text-cyan-400 font-medium">Smart</span>
-            </div>
-            <div className="space-y-0.5">
-              {CATEGORIES.map((cat) => {
-                const navKey: ActiveNav = `category:${cat.id}`;
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => handleSelect(navKey)}
-                    className={`nav-item w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-sm ${
-                      activeNav === navKey ? 'active' : ''
-                    }`}
-                  >
-                    <span className="flex items-center gap-2.5 min-w-0">
-                      <CategoryIcon name={cat.iconName} className={`w-4 h-4 shrink-0 ${cat.color}`} />
-                      <span className="truncate">{cat.short}</span>
-                    </span>
-                    <span className="text-xs px-1.5 py-0.5 rounded-md bg-input text-muted">
-                      {categoryCount(cat.id)}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+            <button
+              type="button"
+              onClick={() => setCategoriesOpen((v) => !v)}
+              className="w-full px-2.5 mb-1.5 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-muted hover:text-primary transition"
+            >
+              <span>Categories</span>
+              {categoriesOpen ? (
+                <ChevronDown className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronRight className="w-3.5 h-3.5" />
+              )}
+            </button>
+
+            {categoriesOpen && (
+              <div className="space-y-0.5">
+                {CATEGORIES.map((cat) => {
+                  const navKey: ActiveNav = `category:${cat.id}`;
+                  const count = categoryCount(cat.id);
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => handleSelect(navKey)}
+                      className={`nav-row w-full flex items-center justify-between px-2.5 py-1.5 ${
+                        activeNav === navKey ? 'is-active' : ''
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: cat.dot }}
+                        />
+                        <span className="truncate">{cat.short}</span>
+                      </span>
+                      {count > 0 && (
+                        <span className="text-[11.5px] text-muted tabular-nums font-medium">
+                          {count}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Footer Actions */}
-        <div className="p-3 border-t border-subtle space-y-2">
-          <button
-            type="button"
-            onClick={onExportAllZip}
-            className="w-full py-2 px-3 rounded-xl text-xs font-semibold btn-ghost flex items-center justify-center gap-1.5"
-          >
-            <Archive className="w-3.5 h-3.5 text-cyan-400" />
-            Export All as ZIP
-          </button>
-          <div className="grid grid-cols-2 gap-1.5">
+        {/* Footer Controls */}
+        <div className="p-2.5 border-t border-subtle flex items-center justify-between gap-1 shrink-0 relative">
+          <div className="flex items-center gap-0.5" ref={backupRef}>
             <button
               type="button"
-              onClick={onExportBackupJson}
-              className="py-1.5 px-2 rounded-lg text-[11px] font-medium btn-ghost flex items-center justify-center gap-1"
-              title="Download full JSON backup"
+              onClick={onOpenSyncModal}
+              title="Cross-device sync & share"
+              className="btn-ghost px-2 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5"
             >
-              <Download className="w-3 h-3 text-emerald-400" />
-              Backup
+              <Share2 className="w-3.5 h-3.5" />
+              <span>Sync</span>
             </button>
-            <label
-              className="py-1.5 px-2 rounded-lg text-[11px] font-medium btn-ghost flex items-center justify-center gap-1 cursor-pointer"
-              title="Restore from JSON backup"
+
+            <button
+              type="button"
+              onClick={() => setBackupOpen((v) => !v)}
+              title="Backup & Export"
+              className="btn-ghost px-2 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1"
             >
-              <Upload className="w-3 h-3 text-indigo-400" />
-              Restore
-              <input
-                type="file"
-                accept=".json,application/json"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) {
-                    onImportBackupJson(file);
-                    e.target.value = '';
-                  }
-                }}
-              />
-            </label>
+              <MoreHorizontal className="w-3.5 h-3.5" />
+              <span>Data</span>
+            </button>
+
+            {backupOpen && (
+              <div className="absolute bottom-12 left-2.5 w-52 rounded-xl bg-elevated border border-default shadow-popover p-1.5 z-50 animate-scale-in">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onExportAllZip();
+                    setBackupOpen(false);
+                  }}
+                  className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] text-primary hover:bg-muted-fill transition text-left"
+                >
+                  <Archive className="w-4 h-4 text-muted" />
+                  Export all as ZIP
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onExportBackupJson();
+                    setBackupOpen(false);
+                  }}
+                  className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] text-primary hover:bg-muted-fill transition text-left"
+                >
+                  <Download className="w-4 h-4 text-muted" />
+                  Download JSON backup
+                </button>
+                <label className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] text-primary hover:bg-muted-fill transition cursor-pointer">
+                  <Upload className="w-4 h-4 text-muted" />
+                  Restore from JSON
+                  <input
+                    type="file"
+                    accept=".json,application/json"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) {
+                        onImportBackupJson(file);
+                        e.target.value = '';
+                      }
+                      setBackupOpen(false);
+                    }}
+                  />
+                </label>
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center gap-0.5">
+            <button
+              type="button"
+              onClick={onOpenHelp}
+              title="Shortcuts & guide"
+              className="btn-ghost p-1.5 rounded-lg"
+            >
+              <HelpCircle className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              className="btn-ghost p-1.5 rounded-lg"
+            >
+              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
           </div>
         </div>
       </aside>

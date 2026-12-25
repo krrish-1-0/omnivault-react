@@ -36,13 +36,13 @@ export function useWorkspace() {
 
   const pushToast = useCallback((text: string, tone: ToastMessage['tone'] = 'info') => {
     const id = generateId('toast');
-    setToasts((prev) => [...prev.slice(-3), { id, text, tone }]);
+    setToasts((prev) => [...prev.slice(-2), { id, text, tone }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3200);
+    }, 3000);
   }, []);
 
-  // Apply theme class to <html>
+  // Apply theme class & meta theme-color cleanly
   useEffect(() => {
     const theme = state?.prefs.theme || 'dark';
     const root = document.documentElement;
@@ -53,6 +53,10 @@ export function useWorkspace() {
       root.classList.remove('light');
       root.classList.add('dark');
     }
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', theme === 'light' ? '#f5f6f8' : '#101114');
+    }
   }, [state?.prefs.theme]);
 
   // Initial load + #share= import + BroadcastChannel listener
@@ -62,7 +66,6 @@ export function useWorkspace() {
     loadWorkspaceState().then((loaded) => {
       if (!active) return;
 
-      // Check for #share= link in URL
       if (window.location.hash.startsWith('#share=')) {
         const decoded = decodeShareHash(window.location.hash) as {
           type?: string;
@@ -92,7 +95,7 @@ export function useWorkspace() {
           };
           saveWorkspaceState(loaded);
           window.history.replaceState(null, '', window.location.pathname + window.location.search);
-          pushToast(`Imported shared item: "${imported.title}"`, 'success');
+          pushToast(`Imported "${imported.title}"`, 'success');
         }
       }
 
@@ -117,7 +120,6 @@ export function useWorkspace() {
     };
   }, [pushToast]);
 
-  // Core reactive mutator: updates React state, persists to IndexedDB/localStorage, and broadcasts live to other tabs
   const commit = useCallback((updater: (prev: WorkspaceState) => WorkspaceState) => {
     setSyncStatus('saving');
     setState((prev) => {
@@ -284,7 +286,7 @@ export function useWorkspace() {
           idSet.has(item.id) ? { ...item, trashed: true, trashedAt: now, pinned: false } : item
         ),
       }));
-      pushToast(`Moved ${ids.length} item${ids.length > 1 ? 's' : ''} to Trash`, 'info');
+      pushToast(`Moved ${ids.length} ${ids.length === 1 ? 'item' : 'items'} to Trash`, 'info');
     },
     [commit, pushToast]
   );
@@ -298,7 +300,7 @@ export function useWorkspace() {
           idSet.has(item.id) ? { ...item, trashed: false, trashedAt: undefined } : item
         ),
       }));
-      pushToast(`Restored ${ids.length} item${ids.length > 1 ? 's' : ''}`, 'success');
+      pushToast(`Restored ${ids.length} ${ids.length === 1 ? 'item' : 'items'}`, 'success');
     },
     [commit, pushToast]
   );
@@ -310,7 +312,7 @@ export function useWorkspace() {
         ...prev,
         items: prev.items.filter((item) => !idSet.has(item.id)),
       }));
-      pushToast(`Permanently deleted ${ids.length} item${ids.length > 1 ? 's' : ''}`, 'warning');
+      pushToast(`Deleted ${ids.length} ${ids.length === 1 ? 'item' : 'items'} permanently`, 'warning');
     },
     [commit, pushToast]
   );
@@ -320,7 +322,7 @@ export function useWorkspace() {
       ...prev,
       items: prev.items.filter((item) => !item.trashed),
     }));
-    pushToast('Trash bin emptied', 'info');
+    pushToast('Trash emptied', 'info');
   }, [commit, pushToast]);
 
   const moveItemsToFolder = useCallback(
@@ -335,21 +337,31 @@ export function useWorkspace() {
       const folderName = folderId
         ? state?.folders.find((f) => f.id === folderId)?.name || 'Folder'
         : 'Unfiled';
-      pushToast(`Moved ${ids.length} item${ids.length > 1 ? 's' : ''} to ${folderName}`, 'success');
+      pushToast(`Moved to ${folderName}`, 'success');
     },
     [commit, pushToast, state?.folders]
   );
 
   const autoArrangeAll = useCallback(() => {
+    let changed = 0;
     commit((prev) => ({
       ...prev,
       items: prev.items.map((item) => {
         if (item.trashed) return item;
         const nextCat = autoCategorize(item.title, item.content, item.mimeType, item.fileName);
-        return nextCat !== item.category ? { ...item, category: nextCat, updatedAt: Date.now() } : item;
+        if (nextCat !== item.category) {
+          changed++;
+          return { ...item, category: nextCat, updatedAt: Date.now() };
+        }
+        return item;
       }),
     }));
-    pushToast('Smart Auto-Arrange complete!', 'success');
+    pushToast(
+      changed > 0
+        ? `Organized ${changed} ${changed === 1 ? 'item' : 'items'}`
+        : 'Everything is already neatly sorted',
+      'success'
+    );
   }, [commit, pushToast]);
 
   const createFolder = useCallback(
@@ -379,7 +391,7 @@ export function useWorkspace() {
         ...prev,
         folders: prev.folders.map((f) => (f.id === folderId ? { ...f, name: trimmed } : f)),
       }));
-      pushToast(`Renamed folder to "${trimmed}"`, 'info');
+      pushToast(`Renamed to "${trimmed}"`, 'info');
     },
     [commit, pushToast]
   );
@@ -398,7 +410,7 @@ export function useWorkspace() {
           prefs: { ...prev.prefs, activeNav: nextNav },
         };
       });
-      pushToast('Folder deleted (items kept in All Items)', 'info');
+      pushToast('Folder removed (items kept)', 'info');
     },
     [commit, pushToast]
   );
@@ -443,7 +455,10 @@ export function useWorkspace() {
         }
       }
 
-      pushToast(`Uploaded & auto-sorted ${list.length} file${list.length > 1 ? 's' : ''}`, 'success');
+      pushToast(
+        `Added ${list.length} ${list.length === 1 ? 'file' : 'files'}`,
+        'success'
+      );
     },
     [createItem, pushToast]
   );
@@ -454,7 +469,7 @@ export function useWorkspace() {
         const raw = await file.text();
         const parsed = JSON.parse(raw) as WorkspaceState;
         if (!parsed || !Array.isArray(parsed.items)) {
-          pushToast('Invalid OmniVault backup JSON file', 'error');
+          pushToast('Invalid backup JSON file', 'error');
           return;
         }
         commit(() => ({
@@ -469,9 +484,9 @@ export function useWorkspace() {
           },
           lastSyncedAt: Date.now(),
         }));
-        pushToast(`Restored ${parsed.items.length} items from backup!`, 'success');
+        pushToast(`Restored ${parsed.items.length} items`, 'success');
       } catch {
-        pushToast('Failed to parse backup JSON', 'error');
+        pushToast('Could not read backup JSON', 'error');
       }
     },
     [commit, pushToast]

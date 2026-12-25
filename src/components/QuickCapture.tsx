@@ -1,27 +1,22 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
-  FilePlus,
+  ArrowRight,
   LayoutTemplate,
   Mic,
   MicOff,
   PenTool,
-  Plus,
   Search,
-  Table,
-  Zap,
+  Upload,
+  X,
 } from 'lucide-react';
-import { CATEGORIES } from '../constants/categories';
-import type { CategoryId } from '../types/vault';
-import { CategoryIcon } from './CategoryIcon';
+import { getCategoryMeta } from '../constants/categories';
+import { autoCategorize } from '../utils/categorize';
 
 interface QuickCaptureProps {
   onQuickSave: (text: string) => void;
-  onNewNote: () => void;
-  onNewCsv: () => void;
   onOpenSketchpad: () => void;
   onOpenTemplates: () => void;
-  activeCategoryFilter: CategoryId | 'all';
-  onCategoryFilterChange: (cat: CategoryId | 'all') => void;
+  onUploadFiles: (files: FileList) => void;
   searchQuery: string;
   onSearchChange: (q: string) => void;
   onToast: (msg: string, tone?: 'info' | 'success' | 'warning' | 'error') => void;
@@ -29,12 +24,9 @@ interface QuickCaptureProps {
 
 export function QuickCapture({
   onQuickSave,
-  onNewNote,
-  onNewCsv,
   onOpenSketchpad,
   onOpenTemplates,
-  activeCategoryFilter,
-  onCategoryFilterChange,
+  onUploadFiles,
   searchQuery,
   onSearchChange,
   onToast,
@@ -42,6 +34,13 @@ export function QuickCapture({
   const [text, setText] = useState('');
   const [listening, setListening] = useState(false);
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+
+  const detectedMeta = useMemo(() => {
+    if (!text.trim()) return null;
+    const catId = autoCategorize('', text);
+    return getCategoryMeta(catId);
+  }, [text]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -62,7 +61,7 @@ export function QuickCapture({
       (window as unknown as Record<string, unknown>).webkitSpeechRecognition;
 
     if (!SpeechRec) {
-      onToast('Voice dictation is not supported in this browser.', 'warning');
+      onToast('Voice dictation is not supported in this browser', 'warning');
       return;
     }
 
@@ -84,82 +83,11 @@ export function QuickCapture({
     rec.start();
     recognitionRef.current = rec;
     setListening(true);
-    onToast('Listening... speak your note!', 'info');
+    onToast('Listening… speak your note', 'info');
   };
 
   return (
-    <section className="border-b border-subtle bg-sidebar/55 px-4 sm:px-6 pt-3 pb-2.5 space-y-2.5">
-      {/* Row 1: Quick Capture + Actions */}
-      <form onSubmit={handleSubmit} className="flex flex-wrap items-center gap-2">
-        <div className="flex-1 min-w-[240px] relative flex items-center">
-          <Plus className="w-4 h-4 text-muted absolute left-3 pointer-events-none" />
-          <input
-            type="text"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder="Write a quick note, paste a link, or add a task..."
-            className="w-full bg-input border border-subtle rounded-lg pl-9 pr-10 py-2 text-sm text-primary placeholder:text-muted focus:outline-none focus:border-strong transition"
-          />
-          <button
-            type="button"
-            onClick={toggleVoice}
-            title="Voice-to-Text Dictation"
-            className={`absolute right-2 p-1.5 rounded-lg transition ${
-              listening ? 'bg-rose-500/20 text-rose-400 animate-pulse' : 'text-muted hover:text-primary'
-            }`}
-          >
-            {listening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-          </button>
-        </div>
-
-        <button
-          type="submit"
-          className="btn-accent px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-1.5"
-        >
-          <Plus className="w-4 h-4" />
-          Save Note
-        </button>
-
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={onNewNote}
-            title="Open blank Rich Markdown Note"
-            className="btn-ghost px-2.5 py-2.5 rounded-xl text-xs font-medium flex items-center gap-1.5"
-          >
-            <FilePlus className="w-4 h-4 text-indigo-400" />
-            <span className="hidden xl:inline">New Note</span>
-          </button>
-          <button
-            type="button"
-            onClick={onNewCsv}
-            title="Create blank CSV Spreadsheet"
-            className="btn-ghost px-2.5 py-2.5 rounded-xl text-xs font-medium flex items-center gap-1.5"
-          >
-            <Table className="w-4 h-4 text-emerald-400" />
-            <span className="hidden xl:inline">New CSV</span>
-          </button>
-          <button
-            type="button"
-            onClick={onOpenSketchpad}
-            title="Draw on Sketchpad"
-            className="btn-ghost px-2.5 py-2.5 rounded-xl text-xs font-medium flex items-center gap-1.5"
-          >
-            <PenTool className="w-4 h-4 text-pink-400" />
-            <span className="hidden xl:inline">Sketch</span>
-          </button>
-          <button
-            type="button"
-            onClick={onOpenTemplates}
-            title="Templates Gallery"
-            className="btn-ghost px-2.5 py-2.5 rounded-xl text-xs font-medium flex items-center gap-1.5"
-          >
-            <LayoutTemplate className="w-4 h-4 text-amber-400" />
-            <span className="hidden xl:inline">Templates</span>
-          </button>
-        </div>
-      </form>
-
+    <div className="space-y-3">
       {/* Mobile Search */}
       <div className="md:hidden relative">
         <Search className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -167,43 +95,115 @@ export function QuickCapture({
           type="text"
           value={searchQuery}
           onChange={(e) => onSearchChange(e.target.value)}
-          placeholder="Search notes, CSV, tags..."
-          className="w-full bg-input border border-subtle rounded-xl pl-9 pr-3 py-2 text-xs text-primary placeholder:text-muted focus:outline-none focus:border-cyan-500"
+          placeholder="Search notes, tables, tags…"
+          className="field-input w-full rounded-xl pl-9 pr-9 py-2.5 text-sm"
         />
+        {searchQuery && (
+          <button
+            type="button"
+            onClick={() => onSearchChange('')}
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted p-1"
+            aria-label="Clear search"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
       </div>
 
-      {/* Row 2: Full-width Category Filter Chips */}
-      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-        <button
-          type="button"
-          onClick={() => onCategoryFilterChange('all')}
-          className={`shrink-0 px-3 py-1 rounded-full text-xs font-medium border transition ${
-            activeCategoryFilter === 'all'
-              ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40'
-              : 'bg-card border-subtle text-secondary hover:text-primary'
-          }`}
-        >
-          All Categories
-        </button>
-        {CATEGORIES.map((cat) => {
-          const active = activeCategoryFilter === cat.id;
-          return (
+      {/* Calm Quick Capture Composer */}
+      <form
+        onSubmit={handleSubmit}
+        className="bg-surface border border-subtle rounded-2xl shadow-sm focus-within:border-[var(--accent-border)] focus-within:shadow-[0_0_0_3px_var(--accent-soft)] transition"
+      >
+        <div className="flex items-center gap-2 px-3.5 py-2">
+          <input
+            type="text"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="Quick note, paste a link, or type - [ ] task…"
+            className="flex-1 min-w-0 bg-transparent py-1.5 text-[14.5px] text-primary placeholder:text-muted focus:outline-none"
+          />
+
+          <div className="flex items-center gap-0.5 shrink-0">
             <button
-              key={cat.id}
               type="button"
-              onClick={() => onCategoryFilterChange(active ? 'all' : cat.id)}
-              className={`shrink-0 px-3 py-1 rounded-full text-xs font-medium border flex items-center gap-1.5 transition ${
-                active
-                  ? `${cat.bg} ${cat.color} ${cat.border}`
-                  : 'bg-card border-subtle text-secondary hover:text-primary'
+              onClick={toggleVoice}
+              title={listening ? 'Stop dictation' : 'Voice dictation'}
+              className={`btn-ghost p-2 rounded-lg ${
+                listening ? 'text-rose-400 bg-rose-500/10' : ''
               }`}
             >
-              <CategoryIcon name={cat.iconName} className={`w-3.5 h-3.5 ${cat.color}`} />
-              <span>{cat.short}</span>
+              {listening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
             </button>
-          );
-        })}
-      </div>
-    </section>
+
+            <button
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              title="Upload files"
+              className="btn-ghost p-2 rounded-lg hidden sm:inline-flex"
+            >
+              <Upload className="w-4 h-4" />
+            </button>
+            <input
+              ref={fileRef}
+              type="file"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                if (e.target.files?.length) {
+                  onUploadFiles(e.target.files);
+                  e.target.value = '';
+                }
+              }}
+            />
+
+            <button
+              type="button"
+              onClick={onOpenSketchpad}
+              title="Open sketchpad"
+              className="btn-ghost p-2 rounded-lg hidden sm:inline-flex"
+            >
+              <PenTool className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenTemplates}
+              title="Templates"
+              className="btn-ghost p-2 rounded-lg hidden sm:inline-flex"
+            >
+              <LayoutTemplate className="w-4 h-4" />
+            </button>
+
+            <button
+              type="submit"
+              disabled={!text.trim()}
+              className={`ml-1 h-8 px-3 rounded-lg text-[13px] font-medium flex items-center gap-1 transition ${
+                text.trim()
+                  ? 'btn-primary'
+                  : 'bg-muted-fill text-muted cursor-not-allowed'
+              }`}
+            >
+              <span>Save</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Live auto-sort preview (only shown while typing) */}
+        {detectedMeta && (
+          <div className="px-4 py-1.5 border-t border-subtle flex items-center justify-between text-[11.5px] text-muted">
+            <span className="flex items-center gap-1.5">
+              <span
+                className="w-2 h-2 rounded-full"
+                style={{ backgroundColor: detectedMeta.dot }}
+              />
+              Auto-saving to <strong className="text-secondary font-medium">{detectedMeta.id}</strong>
+            </span>
+            <span className="hidden sm:inline">Press Enter to save</span>
+          </div>
+        )}
+      </form>
+    </div>
   );
 }
