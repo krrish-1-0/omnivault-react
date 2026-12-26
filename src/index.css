@@ -24,15 +24,15 @@
   /* Calibrated Ink Hierarchy */
   --text-primary: #edf0f4;
   --text-secondary: #9aa3b2;
-  --text-muted: #6c7483;
+  --text-muted: #8690a2;
   --text-inverse: #101114;
 
   /* Single Refined Cobalt Accent */
-  --accent: #5290ff;
+  --accent: #60a5fa;
   --accent-hover: #6fa3ff;
   --accent-soft: rgba(82, 144, 255, 0.13);
   --accent-border: rgba(82, 144, 255, 0.34);
-  --accent-ink: #ffffff;
+  --accent-ink: #081120;
 
   /* Semantic Status Only */
   --success: #34d399;
@@ -63,7 +63,7 @@ html.light {
 
   --text-primary: #15181e;
   --text-secondary: #4c5564;
-  --text-muted: #687385;
+  --text-muted: #596375;
   --text-inverse: #ffffff;
 
   --accent: #2563eb;
