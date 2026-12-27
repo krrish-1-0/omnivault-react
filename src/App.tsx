@@ -26,6 +26,7 @@ import {
   TemplatesModal,
 } from './components/Modals';
 import { QuickCapture } from './components/QuickCapture';
+import { DriveFolderView } from './components/DriveFolderView';
 import { Sidebar } from './components/Sidebar';
 
 export function App() {
@@ -54,6 +55,7 @@ export function App() {
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [homeFoldersOnly, setHomeFoldersOnly] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<CategoryId | 'all'>('all');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
