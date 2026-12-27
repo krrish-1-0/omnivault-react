@@ -383,8 +383,25 @@ export function App() {
               />
             )}
 
+            {/* Google Drive-style Folder Home & Breadcrumbs */}
+            {(prefs.activeNav === 'all' || prefs.activeNav.startsWith('folder:')) && (
+              <DriveFolderView
+                activeNav={prefs.activeNav}
+                activeFolderId={activeFolderId}
+                folders={folders}
+                items={items}
+                homeFoldersOnly={homeFoldersOnly}
+                onToggleHomeFoldersOnly={setHomeFoldersOnly}
+                onSelectNav={(nav) => updatePrefs({ activeNav: nav })}
+                onCreateFolder={(name, parentId) => createFolder(name, undefined, parentId)}
+                onRenameFolder={renameFolder}
+                onDeleteFolder={deleteFolder}
+                onDropItemToFolder={(itemId, folderId) => moveItemsToFolder([itemId], folderId)}
+              />
+            )}
+
             {/* Slim Toolbar: Category Filters (All Items only) + Sort / Select */}
-            {isCollectionView && (
+            {isCollectionView && !(prefs.activeNav === 'all' && homeFoldersOnly && !searchQuery.trim()) && (
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 max-w-full">
                   {prefs.activeNav === 'all' ? (
@@ -517,7 +534,7 @@ export function App() {
             )}
 
             {/* View Body */}
-            {prefs.activeNav === 'board' ? (
+            {prefs.activeNav === 'all' && homeFoldersOnly && !searchQuery.trim() ? null : prefs.activeNav === 'board' ? (
               <CategoryBoardView
                 items={items}
                 onOpenItem={(it) => setEditingItemId(it.id)}
