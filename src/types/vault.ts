@@ -55,6 +55,7 @@ export interface VaultFolder {
   id: string;
   name: string;
   color: string;
+  parentId?: string | null;
   createdAt: number;
 }
 

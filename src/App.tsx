@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+﻿import { useEffect, useMemo, useState } from 'react';
 import {
   Archive,
   CheckSquare,
@@ -107,7 +107,7 @@ export function App() {
       if (item.trashed) return false;
       if (nav === 'starred' && !item.starred) return false;
       if (nav === 'pinned' && !item.pinned) return false;
-      if (nav.startsWith('folder:') && item.folderId !== nav.slice(7)) return false;
+      if (nav.startsWith('folder:')) { const targetId = nav.slice(7); const allowed = new Set<string>([targetId]); let added = true; while (added) { added = false; for (const f of folders) { if (f.parentId && allowed.has(f.parentId) && !allowed.has(f.id)) { allowed.add(f.id); added = true; } } } if (!item.folderId || !allowed.has(item.folderId)) return false; }
       if (nav.startsWith('category:') && item.category !== nav.slice(9)) return false;
       if (nav === 'all' && categoryFilter !== 'all' && item.category !== categoryFilter) {
         return false;
@@ -140,7 +140,7 @@ export function App() {
     });
 
     return list;
-  }, [items, prefs.activeNav, prefs.sortBy, categoryFilter, searchQuery]);
+  }, [items, folders, prefs.activeNav, prefs.sortBy, categoryFilter, searchQuery]);
 
   const activeFolderId = prefs.activeNav.startsWith('folder:')
     ? prefs.activeNav.slice(7)
@@ -211,7 +211,7 @@ export function App() {
     if (nav === 'insights') return 'Insights';
     if (nav === 'trash') return 'Trash';
     if (nav.startsWith('folder:')) {
-      return folders.find((f) => f.id === nav.slice(7))?.name || 'Folder';
+      const chain: string[] = []; let cur = folders.find((f) => f.id === nav.slice(7)); let guard = 0; while (cur && guard < 10) { chain.unshift(cur.name); cur = cur.parentId ? folders.find((f) => f.id === cur?.parentId) : undefined; guard++; } return chain.join(' / ') || 'Folder';
     }
     if (nav.startsWith('category:')) return nav.slice(9);
     return 'OmniVault';
@@ -323,7 +323,7 @@ export function App() {
         }}
         items={items}
         folders={folders}
-        onCreateFolder={(name) => createFolder(name)}
+        onCreateFolder={(name, parentId) => createFolder(name, undefined, parentId)}
         onRenameFolder={renameFolder}
         onDeleteFolder={deleteFolder}
         onDropItemToFolder={(itemId, folderId) => moveItemsToFolder([itemId], folderId)}

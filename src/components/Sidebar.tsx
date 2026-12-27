@@ -37,7 +37,7 @@ interface SidebarProps {
   onSelectNav: (nav: ActiveNav) => void;
   items: VaultItem[];
   folders: VaultFolder[];
-  onCreateFolder: (name: string) => void;
+  onCreateFolder: (name: string, parentId?: string | null) => void;
   onRenameFolder: (id: string, name: string) => void;
   onDeleteFolder: (id: string) => void;
   onDropItemToFolder: (itemId: string, folderId: string) => void;
@@ -70,9 +70,11 @@ export function Sidebar({
   onOpenHelp,
 }: SidebarProps) {
   const [creatingFolder, setCreatingFolder] = useState(false);
+  const [creatingParentId, setCreatingParentId] = useState<string | null>(null);
   const [newFolderName, setNewFolderName] = useState('');
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
+  const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(new Set());
   const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
   const [categoriesOpen, setCategoriesOpen] = useState(true);
   const [backupOpen, setBackupOpen] = useState(false);
@@ -95,8 +97,35 @@ export function Sidebar({
 
   const categoryCount = (catId: CategoryId) =>
     activeItems.filter((i) => i.category === catId).length;
-  const folderCount = (folderId: string) =>
-    activeItems.filter((i) => i.folderId === folderId).length;
+
+  const getDescendantIds = (folderId: string): Set<string> => {
+    const set = new Set<string>([folderId]);
+    let added = true;
+    while (added) {
+      added = false;
+      for (const f of folders) {
+        if (f.parentId && set.has(f.parentId) && !set.has(f.id)) {
+          set.add(f.id);
+          added = true;
+        }
+      }
+    }
+    return set;
+  };
+
+  const folderTreeCount = (folderId: string) => {
+    const ids = getDescendantIds(folderId);
+    return activeItems.filter((i) => i.folderId && ids.has(i.folderId)).length;
+  };
+
+  const toggleFolderExpand = (folderId: string) => {
+    setCollapsedFolders((prev) => {
+      const next = new Set(prev);
+      if (next.has(folderId)) next.delete(folderId);
+      else next.add(folderId);
+      return next;
+    });
+  };
 
   const handleSelect = (nav: ActiveNav) => {
     onSelectNav(nav);
@@ -105,10 +134,18 @@ export function Sidebar({
 
   const submitNewFolder = () => {
     if (newFolderName.trim()) {
-      onCreateFolder(newFolderName.trim());
+      onCreateFolder(newFolderName.trim(), creatingParentId);
+      if (creatingParentId) {
+        setCollapsedFolders((prev) => {
+          const next = new Set(prev);
+          next.delete(creatingParentId);
+          return next;
+        });
+      }
     }
     setNewFolderName('');
     setCreatingFolder(false);
+    setCreatingParentId(null);
   };
 
   const submitRename = (id: string) => {
@@ -116,6 +153,179 @@ export function Sidebar({
       onRenameFolder(id, renameValue.trim());
     }
     setRenamingId(null);
+  };
+
+  const folderIdSet = new Set(folders.map((f) => f.id));
+  const rootFolders = folders.filter((f) => !f.parentId || !folderIdSet.has(f.parentId));
+
+  const renderFolderNode = (folder: VaultFolder, depth = 0): React.ReactNode => {
+    const navKey: ActiveNav = `folder:${folder.id}`;
+    const isActive = activeNav === navKey;
+    const isDragOver = dragOverFolderId === folder.id;
+    const children = folders.filter((f) => f.parentId === folder.id);
+    const hasChildren = children.length > 0;
+    const isExpanded = !collapsedFolders.has(folder.id);
+    const count = folderTreeCount(folder.id);
+
+    return (
+      <div key={folder.id}>
+        <div
+          style={{ paddingLeft: `${10 + depth * 14}px` }}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragOverFolderId(folder.id);
+          }}
+          onDragLeave={() => setDragOverFolderId(null)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragOverFolderId(null);
+            const itemId = e.dataTransfer.getData('text/omnivault-item');
+            if (itemId) onDropItemToFolder(itemId, folder.id);
+          }}
+          className={`group nav-row flex items-center justify-between pr-2 py-1.5 ${
+            isDragOver
+              ? 'ring-2 ring-[var(--accent)] bg-[var(--accent-soft)]'
+              : isActive
+                ? 'is-active'
+                : ''
+          }`}
+        >
+          {renamingId === folder.id ? (
+            <div className="flex items-center gap-1 flex-1 min-w-0">
+              <input
+                autoFocus
+                type="text"
+                value={renameValue}
+                onChange={(e) => setRenameValue(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') submitRename(folder.id);
+                  if (e.key === 'Escape') setRenamingId(null);
+                }}
+                className="field-input flex-1 min-w-0 rounded-md px-2 py-0.5 text-xs"
+              />
+              <button
+                type="button"
+                onClick={() => submitRename(folder.id)}
+                className="p-1 text-emerald-500"
+              >
+                <Check className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                {hasChildren ? (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleFolderExpand(folder.id);
+                    }}
+                    className="p-0.5 text-muted hover:text-primary rounded"
+                    aria-label={isExpanded ? 'Collapse folder' : 'Expand folder'}
+                  >
+                    {isExpanded ? (
+                      <ChevronDown className="w-3 h-3" />
+                    ) : (
+                      <ChevronRight className="w-3 h-3" />
+                    )}
+                  </button>
+                ) : (
+                  <span className="w-4 shrink-0" />
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleSelect(navKey)}
+                  className="flex items-center gap-2 min-w-0 flex-1 text-left py-0.5"
+                >
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    style={{ backgroundColor: folder.color }}
+                  />
+                  <span className="truncate">{folder.name}</span>
+                </button>
+              </div>
+              <div className="flex items-center gap-0.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCreatingParentId(folder.id);
+                    setCreatingFolder(true);
+                    setNewFolderName('');
+                  }}
+                  title="New subfolder"
+                  className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-muted-fill text-muted hover:text-primary transition"
+                >
+                  <FolderPlus className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRenamingId(folder.id);
+                    setRenameValue(folder.name);
+                  }}
+                  title="Rename folder"
+                  className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-muted-fill text-muted hover:text-primary transition"
+                >
+                  <Pencil className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onDeleteFolder(folder.id)}
+                  title="Delete folder"
+                  className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-muted-fill text-muted hover:text-rose-400 transition"
+                >
+                  <Trash2 className="w-3 h-3" />
+                </button>
+                {count > 0 && (
+                  <span className="text-[11.5px] text-muted tabular-nums font-medium pl-1">
+                    {count}
+                  </span>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+
+        {creatingFolder && creatingParentId === folder.id && (
+          <div
+            style={{ paddingLeft: `${24 + depth * 14}px` }}
+            className="flex items-center gap-1.5 pr-1.5 my-1"
+          >
+            <input
+              autoFocus
+              type="text"
+              value={newFolderName}
+              onChange={(e) => setNewFolderName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') submitNewFolder();
+                if (e.key === 'Escape') {
+                  setCreatingFolder(false);
+                  setCreatingParentId(null);
+                  setNewFolderName('');
+                }
+              }}
+              placeholder="Subfolder name…"
+              className="field-input flex-1 min-w-0 rounded-lg px-2 py-1 text-xs"
+            />
+            <button
+              type="button"
+              onClick={submitNewFolder}
+              className="btn-primary p-1 rounded-lg"
+              title="Create subfolder"
+            >
+              <Check className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {hasChildren && isExpanded && (
+          <div className="space-y-0.5">
+            {children.map((child) => renderFolderNode(child, depth + 1))}
+          </div>
+        )}
+      </div>
+    );
   };
 
   const primaryNav: { id: ActiveNav; label: string; icon: React.ReactNode; count?: number }[] = [
@@ -245,7 +455,7 @@ export function Sidebar({
             </nav>
           </div>
 
-          {/* Folders */}
+          {/* Nested Folders Tree */}
           <div>
             <div className="px-2.5 mb-1.5 flex items-center justify-between">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
@@ -253,15 +463,18 @@ export function Sidebar({
               </span>
               <button
                 type="button"
-                onClick={() => setCreatingFolder((v) => !v)}
-                title="New folder"
+                onClick={() => {
+                  setCreatingParentId(null);
+                  setCreatingFolder((v) => !v);
+                }}
+                title="New root folder"
                 className="btn-ghost p-1 rounded-md text-muted hover:text-primary"
               >
                 <FolderPlus className="w-3.5 h-3.5" />
               </button>
             </div>
 
-            {creatingFolder && (
+            {creatingFolder && creatingParentId === null && (
               <div className="flex items-center gap-1.5 px-1.5 mb-2">
                 <input
                   autoFocus
@@ -292,106 +505,17 @@ export function Sidebar({
             {folders.length === 0 && !creatingFolder ? (
               <button
                 type="button"
-                onClick={() => setCreatingFolder(true)}
+                onClick={() => {
+                  setCreatingParentId(null);
+                  setCreatingFolder(true);
+                }}
                 className="w-full text-left px-2.5 py-2 text-xs text-muted hover:text-primary rounded-lg border border-dashed border-subtle transition"
               >
                 + Create your first folder
               </button>
             ) : (
               <div className="space-y-0.5">
-                {folders.map((folder) => {
-                  const navKey: ActiveNav = `folder:${folder.id}`;
-                  const isActive = activeNav === navKey;
-                  const isDragOver = dragOverFolderId === folder.id;
-                  const count = folderCount(folder.id);
-
-                  return (
-                    <div
-                      key={folder.id}
-                      onDragOver={(e) => {
-                        e.preventDefault();
-                        setDragOverFolderId(folder.id);
-                      }}
-                      onDragLeave={() => setDragOverFolderId(null)}
-                      onDrop={(e) => {
-                        e.preventDefault();
-                        setDragOverFolderId(null);
-                        const itemId = e.dataTransfer.getData('text/omnivault-item');
-                        if (itemId) onDropItemToFolder(itemId, folder.id);
-                      }}
-                      className={`group nav-row flex items-center justify-between px-2.5 py-1.5 ${
-                        isDragOver
-                          ? 'ring-2 ring-[var(--accent)] bg-[var(--accent-soft)]'
-                          : isActive
-                            ? 'is-active'
-                            : ''
-                      }`}
-                    >
-                      {renamingId === folder.id ? (
-                        <div className="flex items-center gap-1 flex-1 min-w-0">
-                          <input
-                            autoFocus
-                            type="text"
-                            value={renameValue}
-                            onChange={(e) => setRenameValue(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') submitRename(folder.id);
-                              if (e.key === 'Escape') setRenamingId(null);
-                            }}
-                            className="field-input flex-1 min-w-0 rounded-md px-2 py-0.5 text-xs"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => submitRename(folder.id)}
-                            className="p-1 text-emerald-500"
-                          >
-                            <Check className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ) : (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => handleSelect(navKey)}
-                            className="flex items-center gap-2.5 min-w-0 flex-1 text-left py-0.5"
-                          >
-                            <span
-                              className="w-2.5 h-2.5 rounded-full shrink-0"
-                              style={{ backgroundColor: folder.color }}
-                            />
-                            <span className="truncate">{folder.name}</span>
-                          </button>
-                          <div className="flex items-center gap-0.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setRenamingId(folder.id);
-                                setRenameValue(folder.name);
-                              }}
-                              title="Rename folder"
-                              className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-muted-fill text-muted hover:text-primary transition"
-                            >
-                              <Pencil className="w-3 h-3" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onDeleteFolder(folder.id)}
-                              title="Delete folder"
-                              className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-muted-fill text-muted hover:text-rose-400 transition"
-                            >
-                              <Trash2 className="w-3 h-3" />
-                            </button>
-                            {count > 0 && (
-                              <span className="text-[11.5px] text-muted tabular-nums font-medium pl-1">
-                                {count}
-                              </span>
-                            )}
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  );
-                })}
+                {rootFolders.map((folder) => renderFolderNode(folder, 0))}
               </div>
             )}
           </div>
