@@ -113,6 +113,15 @@ export function DriveFolderView({
   const countSubfolders = (folderId: string) =>
     folders.filter((f) => f.parentId === folderId).length;
 
+  const getFolderPreviewTitles = (folderId: string): string[] => {
+    const ids = getDescendantIds(folderId);
+    return activeItems
+      .filter((i) => i.folderId && ids.has(i.folderId))
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, 2)
+      .map((i) => i.title);
+  };
+
   const handleCreate = () => {
     const trimmed = newName.trim();
     if (trimmed) {
@@ -134,7 +143,46 @@ export function DriveFolderView({
   };
 
   return (
-    <section className="space-y-4" aria-label="Drive Folders">
+    <section className="space-y-5" aria-label="Drive Folders">
+      {/* Colorful My Drive Summary Banner (Home Screen only) */}
+      {isHome && homeFoldersOnly && (
+        <div
+          className="relative overflow-hidden rounded-2xl border border-default p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4"
+          style={{
+            background:
+              'linear-gradient(135deg, rgba(99,102,241,0.14) 0%, rgba(59,130,246,0.10) 50%, rgba(6,182,212,0.12) 100%)',
+          }}
+        >
+          <div className="flex items-center gap-3.5 min-w-0">
+            <span className="w-11 h-11 rounded-2xl btn-primary flex items-center justify-center shrink-0">
+              <HardDrive className="w-5 h-5" />
+            </span>
+            <div className="min-w-0">
+              <h2 className="text-[16px] sm:text-[17px] font-bold tracking-tight text-primary">
+                My Drive
+              </h2>
+              <p className="text-[12.5px] text-secondary mt-0.5">
+                {currentFolders.length} {currentFolders.length === 1 ? 'folder' : 'folders'} ·{' '}
+                {activeItems.length} {activeItems.length === 1 ? 'prompt & file' : 'prompts & files'} organized — open any folder to view
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setCreating(true);
+              setNewName('');
+              setNewIcon('folder');
+              setNewColor(DRIVE_PALETTE[folders.length % DRIVE_PALETTE.length].hex);
+            }}
+            className="btn-primary px-4 py-2 rounded-xl text-[13px] inline-flex items-center gap-1.5 shrink-0"
+          >
+            <FolderPlus className="w-4 h-4" />
+            <span>New Folder</span>
+          </button>
+        </div>
+      )}
       {/* Google Drive Breadcrumb & Action Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-subtle">
         <nav className="flex items-center flex-wrap gap-1 text-[13.5px]" aria-label="Folder path">
@@ -437,7 +485,7 @@ export function DriveFolderView({
                               {folder.name}
                             </div>
                             <div className="text-[12px] text-muted tabular-nums mt-0.5">
-                              {itemCount} {itemCount === 1 ? 'file' : 'files'}
+                              {itemCount} {itemCount === 1 ? 'item' : 'items'}
                               {subCount > 0 ? ` · ${subCount} ${subCount === 1 ? 'folder' : 'folders'}` : ''}
                             </div>
                           </div>
@@ -481,6 +529,24 @@ export function DriveFolderView({
                           </button>
                         </div>
                       </div>
+
+                      {!isPickingStyle && (() => {
+                        const previews = getFolderPreviewTitles(folder.id);
+                        if (previews.length === 0) return null;
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => onSelectNav(`folder:${folder.id}`)}
+                            className="w-full text-left pt-2 border-t border-subtle flex items-center gap-1.5 text-[11.5px] text-muted hover:text-secondary transition truncate"
+                          >
+                            <span
+                              className="w-1.5 h-1.5 rounded-full shrink-0 opacity-80"
+                              style={{ backgroundColor: folder.color }}
+                            />
+                            <span className="truncate">{previews.join(' · ')}</span>
+                          </button>
+                        );
+                      })()}
 
                       {isPickingStyle && (
                         <div className="space-y-2.5 pt-2.5 border-t border-subtle animate-fade-up">

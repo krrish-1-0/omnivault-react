@@ -27,6 +27,116 @@ export interface ToastMessage {
   tone?: 'info' | 'success' | 'warning' | 'error';
 }
 
+function inferFolderIcon(name: string): string {
+  const n = name.toLowerCase();
+  if (/prompt|ai|gpt|gemini|claude|idea/.test(n)) return 'lightbulb';
+  if (/project|launch|app|build/.test(n)) return 'rocket';
+  if (/finance|budget|money|expense|sheet|data/.test(n)) return 'wallet';
+  if (/task|todo|check|plan|sprint/.test(n)) return 'check';
+  if (/code|script|dev|api|tech/.test(n)) return 'code';
+  if (/link|web|bookmark|url/.test(n)) return 'globe';
+  if (/media|image|photo|video|design|file/.test(n)) return 'image';
+  if (/study|learn|book|course|research/.test(n)) return 'book';
+  if (/work|job|client|office/.test(n)) return 'briefcase';
+  if (/note|doc|write|text/.test(n)) return 'file';
+  return 'folder';
+}
+
+function classifyItemFolder(item: Pick<VaultItem, 'title' | 'content' | 'type' | 'tags'>): {
+  name: string;
+  color: string;
+  icon: string;
+} {
+  const hay = `${item.title} ${item.content} ${(item.tags || []).join(' ')}`.toLowerCase();
+  if (
+    item.type === 'note' &&
+    /\b(prompt|prompts|act as|system prompt|chatgpt|gpt|gemini|claude|midjourney|dall-e|persona|roleplay|generate a|write a prompt|ai assistant)\b/.test(
+      hay
+    )
+  ) {
+    return { name: 'AI Prompts', color: '#8b5cf6', icon: 'lightbulb' };
+  }
+  if (item.type === 'csv') {
+    return { name: 'Spreadsheets', color: '#f59e0b', icon: 'wallet' };
+  }
+  if (item.type === 'code') {
+    return { name: 'Code & Scripts', color: '#6366f1', icon: 'code' };
+  }
+  if (item.type === 'link') {
+    return { name: 'Links & Bookmarks', color: '#06b6d4', icon: 'globe' };
+  }
+  if (item.type === 'image' || item.type === 'pdf' || item.type === 'file') {
+    return { name: 'Media & Files', color: '#ec4899', icon: 'image' };
+  }
+  if (/^\s*-\s*\[[ xX]\]/m.test(item.content || '')) {
+    return { name: 'Tasks & Checklists', color: '#10b981', icon: 'check' };
+  }
+  return { name: 'Notes & Prompts', color: '#3b82f6', icon: 'file' };
+}
+
+function autoArrangeWorkspaceState(state: WorkspaceState): {
+  next: WorkspaceState;
+  changed: boolean;
+  movedCount: number;
+} {
+  let changed = false;
+  let movedCount = 0;
+
+  const nextFolders: VaultFolder[] = state.folders.map((f) => {
+    if (!f.icon) {
+      changed = true;
+      return { ...f, icon: inferFolderIcon(f.name) };
+    }
+    return f;
+  });
+
+  const folderIds = new Set(nextFolders.map((f) => f.id));
+
+  const ensureFolder = (name: string, color: string, icon: string): string => {
+    const existing = nextFolders.find(
+      (f) => !f.parentId && f.name.toLowerCase() === name.toLowerCase()
+    );
+    if (existing) return existing.id;
+    const created: VaultFolder = {
+      id: generateId('fld'),
+      name,
+      color,
+      icon,
+      parentId: null,
+      createdAt: Date.now(),
+    };
+    nextFolders.push(created);
+    folderIds.add(created.id);
+    changed = true;
+    return created.id;
+  };
+
+  const nextItems = state.items.map((item) => {
+    if (item.trashed) return item;
+    if (item.folderId && folderIds.has(item.folderId)) return item;
+    const target = classifyItemFolder(item);
+    const targetId = ensureFolder(target.name, target.color, target.icon);
+    changed = true;
+    movedCount++;
+    return { ...item, folderId: targetId };
+  });
+
+  if (!changed) {
+    return { next: state, changed: false, movedCount: 0 };
+  }
+
+  return {
+    next: {
+      ...state,
+      folders: nextFolders,
+      items: nextItems,
+      lastSyncedAt: Date.now(),
+    },
+    changed: true,
+    movedCount,
+  };
+}
+
 export function useWorkspace() {
   const [state, setState] = useState<WorkspaceState | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('loading');
@@ -96,6 +206,18 @@ export function useWorkspace() {
           saveWorkspaceState(loaded);
           window.history.replaceState(null, '', window.location.pathname + window.location.search);
           pushToast(`Imported "${imported.title}"`, 'success');
+        }
+      }
+
+      const arranged = autoArrangeWorkspaceState(loaded);
+      if (arranged.changed) {
+        loaded = arranged.next;
+        saveWorkspaceState(loaded);
+        if (arranged.movedCount > 0) {
+          pushToast(
+            `Organized ${arranged.movedCount} ${arranged.movedCount === 1 ? 'item' : 'items'} into folders`,
+            'success'
+          );
         }
       }
 
@@ -191,10 +313,16 @@ export function useWorkspace() {
         updatedAt: now,
       };
 
-      commit((prev) => ({
-        ...prev,
-        items: [newItem, ...prev.items],
-      }));
+      commit((prev) => {
+        const draftState: WorkspaceState = {
+          ...prev,
+          items: [newItem, ...prev.items],
+        };
+        if (!newItem.folderId) {
+          return autoArrangeWorkspaceState(draftState).next;
+        }
+        return draftState;
+      });
       return newItem;
     },
     [commit]
@@ -411,55 +539,14 @@ export function useWorkspace() {
   const arrangeUnfiledIntoFolders = useCallback(() => {
     let movedCount = 0;
     commit((prev) => {
-      const folderIds = new Set(prev.folders.map((f) => f.id));
-      const nextFolders = [...prev.folders];
-
-      const ensureFolder = (name: string, color: string, icon: string): string => {
-        const existing = nextFolders.find(
-          (f) => !f.parentId && f.name.toLowerCase() === name.toLowerCase()
-        );
-        if (existing) return existing.id;
-        const created: VaultFolder = {
-          id: generateId('fld'),
-          name,
-          color,
-          icon,
-          parentId: null,
-          createdAt: Date.now(),
-        };
-        nextFolders.push(created);
-        return created.id;
-      };
-
-      const nextItems = prev.items.map((item) => {
-        if (item.trashed) return item;
-        if (item.folderId && folderIds.has(item.folderId)) return item;
-
-        let targetId: string;
-        if (item.type === 'csv') {
-          targetId = ensureFolder('Spreadsheets', '#f59e0b', 'wallet');
-        } else if (item.type === 'code') {
-          targetId = ensureFolder('Code & Scripts', '#8b5cf6', 'code');
-        } else if (item.type === 'link') {
-          targetId = ensureFolder('Links & Bookmarks', '#06b6d4', 'globe');
-        } else if (item.type === 'image' || item.type === 'pdf' || item.type === 'file') {
-          targetId = ensureFolder('Media & Files', '#ec4899', 'image');
-        } else if (/^\s*-\s*\[[ xX]\]/m.test(item.content)) {
-          targetId = ensureFolder('Tasks & Checklists', '#10b981', 'check');
-        } else {
-          targetId = ensureFolder('Notes & Docs', '#3b82f6', 'file');
-        }
-        movedCount++;
-        return { ...item, folderId: targetId, updatedAt: Date.now() };
-      });
-
-      return { ...prev, folders: nextFolders, items: nextItems };
+      const res = autoArrangeWorkspaceState(prev);
+      movedCount = res.movedCount;
+      return res.next;
     });
-
     pushToast(
       movedCount > 0
-        ? `Arranged ${movedCount} ${movedCount === 1 ? 'file' : 'files'} into folders`
-        : 'All files are already organized in folders',
+        ? `Arranged ${movedCount} ${movedCount === 1 ? 'item' : 'items'} into folders`
+        : 'All prompts & files are neatly in folders',
       'success'
     );
   }, [commit, pushToast]);

@@ -5,7 +5,6 @@ import {
   FileText,
   FolderOpen,
   RotateCcw,
-  Sparkles,
   Trash2,
   UploadCloud,
   X,
@@ -532,28 +531,7 @@ export function App() {
             )}
 
             {/* View Body */}
-            {isHomeFoldersOnlyView ? (
-              unfiledItems.length > 0 ? (
-                <section className="space-y-3 pt-2 animate-fade-up">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <h2 className="text-[11.5px] font-semibold uppercase tracking-wider text-muted">
-                        Unfiled Notes &amp; Files ({unfiledItems.length})
-                      </h2>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={arrangeUnfiledIntoFolders}
-                      className="btn-secondary px-3 py-1.5 rounded-xl text-[12px] inline-flex items-center gap-1.5 text-primary hover:border-[var(--accent-border)]"
-                    >
-                      <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                      <span>Arrange into Folders</span>
-                    </button>
-                  </div>
-                  <div className={layoutClass}>{unfiledItems.map(renderItemCard)}</div>
-                </section>
-              ) : null
-            ) : prefs.activeNav === 'insights' ? (
+            {isHomeFoldersOnlyView ? null : prefs.activeNav === 'insights' ? (
               <InsightsView
                 items={items}
                 folders={folders}
