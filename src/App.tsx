@@ -7,14 +7,12 @@ import {
   RotateCcw,
   Trash2,
   UploadCloud,
-  Wand2,
   X,
 } from 'lucide-react';
-import { CATEGORIES } from './constants/categories';
 import { useWorkspace } from './hooks/useWorkspace';
-import type { CategoryId, SortBy, TemplateDef, VaultItem } from './types/vault';
+import type { SortBy, TemplateDef, VaultItem } from './types/vault';
 import { exportItemsAsZIP, exportWorkspaceBackupJSON } from './utils/exporters';
-import { CategoryBoardView, InsightsView } from './components/BoardAndInsights';
+import { InsightsView } from './components/BoardAndInsights';
 import { HeaderBar } from './components/HeaderBar';
 import { ItemCard } from './components/ItemCard';
 import { ItemEditorModal } from './components/ItemEditorModal';
@@ -45,9 +43,9 @@ export function App() {
     permanentDeleteItems,
     emptyTrash,
     moveItemsToFolder,
-    autoArrangeAll,
     createFolder,
     renameFolder,
+    updateFolderColor,
     deleteFolder,
     importFiles,
     importBackupJSON,
@@ -57,7 +55,6 @@ export function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [homeFoldersOnly, setHomeFoldersOnly] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState<CategoryId | 'all'>('all');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
@@ -90,12 +87,16 @@ export function App() {
 
   const items = state?.items || [];
   const folders = state?.folders || [];
-  const prefs = state?.prefs || {
+  const rawPrefs = state?.prefs || {
     theme: 'dark' as const,
     viewMode: 'grid' as const,
     sortBy: 'updated' as const,
     activeNav: 'all' as const,
   };
+  const prefs =
+    rawPrefs.activeNav === 'board' || rawPrefs.activeNav.startsWith('category:')
+      ? { ...rawPrefs, activeNav: 'all' as const }
+      : rawPrefs;
 
   const editingItem = useMemo(
     () => items.find((i) => i.id === editingItemId) || null,
@@ -128,17 +129,12 @@ export function App() {
           return false;
         }
       }
-      if (nav.startsWith('category:') && item.category !== nav.slice(9)) return false;
-      if (nav === 'all' && categoryFilter !== 'all' && item.category !== categoryFilter) {
-        return false;
-      }
 
       if (searchQuery.trim()) {
         const q = searchQuery.trim().toLowerCase();
         const hit =
           item.title.toLowerCase().includes(q) ||
           item.content.toLowerCase().includes(q) ||
-          item.category.toLowerCase().includes(q) ||
           item.tags.some((t) => t.toLowerCase().includes(q));
         if (!hit) return false;
       }
@@ -160,7 +156,7 @@ export function App() {
     });
 
     return list;
-  }, [items, folders, prefs.activeNav, prefs.sortBy, categoryFilter, searchQuery]);
+  }, [items, folders, prefs.activeNav, prefs.sortBy, searchQuery]);
 
   const activeFolderId = prefs.activeNav.startsWith('folder:')
     ? prefs.activeNav.slice(7)
@@ -172,7 +168,7 @@ export function App() {
 
   const handleClickTag = (tag: string) => {
     setSearchQuery(tag);
-    if (prefs.activeNav === 'insights' || prefs.activeNav === 'board') {
+    if (prefs.activeNav === 'insights') {
       updatePrefs({ activeNav: 'all' });
     }
   };
@@ -240,23 +236,20 @@ export function App() {
     if (nav === 'all') return homeFoldersOnly ? 'My Drive' : 'All Items';
     if (nav === 'pinned') return 'Pinned';
     if (nav === 'starred') return 'Starred';
-    if (nav === 'board') return 'Board';
     if (nav === 'insights') return 'Insights';
     if (nav === 'trash') return 'Trash';
     if (nav.startsWith('folder:')) {
       const chain: string[] = []; let cur = folders.find((f) => f.id === nav.slice(7)); let guard = 0; while (cur && guard < 10) { chain.unshift(cur.name); cur = cur.parentId ? folders.find((f) => f.id === cur?.parentId) : undefined; guard++; } return chain.join(' / ') || 'Folder';
     }
-    if (nav.startsWith('category:')) return nav.slice(9);
     return 'OmniVault';
   })();
 
-  const isCollectionView = prefs.activeNav !== 'board' && prefs.activeNav !== 'insights';
+  const isCollectionView = prefs.activeNav !== 'insights';
   const isTrashView = prefs.activeNav === 'trash';
 
   const shouldSplitPinned =
     prefs.activeNav === 'all' &&
     !searchQuery.trim() &&
-    categoryFilter === 'all' &&
     visibleItems.some((i) => i.pinned) &&
     visibleItems.some((i) => !i.pinned);
 
@@ -351,7 +344,6 @@ export function App() {
         activeNav={prefs.activeNav}
         onSelectNav={(activeNav) => {
           updatePrefs({ activeNav });
-          setCategoryFilter('all');
           setSelectedIds([]);
         }}
         items={items}
@@ -402,14 +394,14 @@ export function App() {
           onToggleSidebarCollapsed={() => setSidebarCollapsed((v) => !v)}
         />
 
-        <main className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 py-5">
+        <main className="flex-1 overflow-y-auto bg-app-ambient px-4 sm:px-6 lg:px-8 py-5">
           <div className="max-w-[1360px] mx-auto space-y-5 pb-20">
             {/* Quick Capture (hidden on Home Folders-Only / Trash / Board / Insights) */}
             {isCollectionView && !isTrashView && !isHomeFoldersOnlyView && (
               <QuickCapture
                 onQuickSave={(text) => {
                   createItem({ content: text, folderId: activeFolderId });
-                  pushToast('Saved & sorted', 'success');
+                  pushToast('Saved to Drive', 'success');
                 }}
                 onOpenSketchpad={() => setShowSketchpad(true)}
                 onOpenTemplates={() => setShowTemplates(true)}
@@ -430,59 +422,27 @@ export function App() {
                 homeFoldersOnly={homeFoldersOnly}
                 onToggleHomeFoldersOnly={setHomeFoldersOnly}
                 onSelectNav={(nav) => updatePrefs({ activeNav: nav })}
-                onCreateFolder={(name, parentId) => createFolder(name, undefined, parentId)}
+                onCreateFolder={(name, color, parentId) => createFolder(name, color, parentId)}
                 onRenameFolder={renameFolder}
+                onUpdateFolderColor={updateFolderColor}
                 onDeleteFolder={deleteFolder}
                 onDropItemToFolder={(itemId, folderId) => moveItemsToFolder([itemId], folderId)}
               />
             )}
 
-            {/* Slim Toolbar: Category Filters (All Items only) + Sort / Select */}
-            {isCollectionView && !(prefs.activeNav === 'all' && homeFoldersOnly && !searchQuery.trim()) && (
+            {/* Clean Toolbar: Item Count + Select / Sort */}
+            {isCollectionView && !isHomeFoldersOnlyView && (
               <div className="flex flex-wrap items-center justify-between gap-2.5">
-                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 max-w-full">
-                  {prefs.activeNav === 'all' ? (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => setCategoryFilter('all')}
-                        className={`shrink-0 px-3 py-1.5 rounded-full text-[12.5px] font-medium transition ${
-                          categoryFilter === 'all'
-                            ? 'bg-[var(--text-primary)] text-[var(--text-inverse)]'
-                            : 'bg-surface border border-subtle text-secondary hover:text-primary'
-                        }`}
-                      >
-                        All
-                      </button>
-                      {CATEGORIES.map((cat) => {
-                        const active = categoryFilter === cat.id;
-                        return (
-                          <button
-                            key={cat.id}
-                            type="button"
-                            onClick={() => setCategoryFilter(active ? 'all' : cat.id)}
-                            className={`shrink-0 px-3 py-1.5 rounded-full text-[12.5px] font-medium flex items-center gap-1.5 transition ${
-                              active
-                                ? 'bg-[var(--text-primary)] text-[var(--text-inverse)]'
-                                : 'bg-surface border border-subtle text-secondary hover:text-primary'
-                            }`}
-                          >
-                            <span
-                              className="w-2 h-2 rounded-full shrink-0"
-                              style={{ backgroundColor: cat.dot }}
-                            />
-                            {cat.short}
-                          </button>
-                        );
-                      })}
-                    </>
-                  ) : isTrashView ? (
+                <div className="flex items-center gap-1.5 py-0.5 max-w-full">
+                  {isTrashView ? (
                     <span className="text-[13px] text-muted">
                       Items in trash can be restored or permanently deleted.
                     </span>
                   ) : (
                     <span className="text-[13px] text-muted">
-                      {searchQuery ? `Filtered by "${searchQuery}"` : `${visibleItems.length} ${visibleItems.length === 1 ? 'item' : 'items'}`}
+                      {searchQuery
+                        ? `Filtered by "${searchQuery}"`
+                        : `${visibleItems.length} ${visibleItems.length === 1 ? 'file' : 'files'}`}
                     </span>
                   )}
                 </div>
@@ -495,18 +455,6 @@ export function App() {
                       className="px-3 py-1.5 rounded-lg bg-rose-500/12 text-rose-400 text-[12.5px] font-medium hover:bg-rose-500/20 transition"
                     >
                       Empty trash
-                    </button>
-                  )}
-
-                  {!isTrashView && visibleItems.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={autoArrangeAll}
-                      title="Re-run smart category sorting"
-                      className="btn-ghost px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium flex items-center gap-1.5"
-                    >
-                      <Wand2 className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">Auto-sort</span>
                     </button>
                   )}
 
@@ -571,20 +519,18 @@ export function App() {
             )}
 
             {/* View Body */}
-            {prefs.activeNav === 'all' && homeFoldersOnly && !searchQuery.trim() ? null : prefs.activeNav === 'board' ? (
-              <CategoryBoardView
-                items={items}
-                onOpenItem={(it) => setEditingItemId(it.id)}
-                onMoveToCategory={(itemId, category) => {
-                  updateItem(itemId, { category });
-                  pushToast(`Moved to ${category}`, 'success');
-                }}
-              />
-            ) : prefs.activeNav === 'insights' ? (
+            {isHomeFoldersOnlyView ? null : prefs.activeNav === 'insights' ? (
               <InsightsView
                 items={items}
                 folders={folders}
-                onSelectCategory={(cat) => updatePrefs({ activeNav: `category:${cat}` })}
+                onSelectFolder={(folderId) => {
+                  if (folderId) {
+                    updatePrefs({ activeNav: `folder:${folderId}` });
+                  } else {
+                    setHomeFoldersOnly(false);
+                    updatePrefs({ activeNav: 'all' });
+                  }
+                }}
                 onClickTag={handleClickTag}
                 onOpenSyncModal={() => setShareTargetItem(null)}
               />
@@ -599,26 +545,25 @@ export function App() {
                   )}
                 </div>
                 <h2 className="text-[16px] font-semibold text-primary">
-                  {searchQuery || categoryFilter !== 'all'
+                  {searchQuery
                     ? 'No matching items'
                     : isTrashView
                       ? 'Trash is empty'
                       : 'Nothing here yet'}
                 </h2>
                 <p className="text-[13px] text-muted leading-relaxed">
-                  {searchQuery || categoryFilter !== 'all'
+                  {searchQuery
                     ? 'Try a different search word or clear your active filters.'
                     : isTrashView
                       ? 'Deleted items will appear here so you can restore them anytime.'
                       : 'Write a quick note above, drop any file onto this window, or start from a template.'}
                 </p>
-                {searchQuery || categoryFilter !== 'all' ? (
+                {searchQuery ? (
                   <button
                     type="button"
                     onClick={() => {
                       setSearchQuery('');
-                      setCategoryFilter('all');
-                    }}
+                                }}
                     className="btn-secondary px-4 py-2 rounded-lg text-[13px] mt-1"
                   >
                     Clear filters
@@ -772,7 +717,6 @@ export function App() {
           onOpenSketchpad={() => setShowSketchpad(true)}
           onOpenTemplates={() => setShowTemplates(true)}
           onToggleTheme={() => updatePrefs({ theme: prefs.theme === 'dark' ? 'light' : 'dark' })}
-          onAutoArrange={autoArrangeAll}
         />
       )}
 

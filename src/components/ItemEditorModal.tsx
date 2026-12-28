@@ -27,8 +27,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { CATEGORIES, getCategoryMeta } from '../constants/categories';
-import type { CategoryId, VaultFolder, VaultItem } from '../types/vault';
+import type { VaultFolder, VaultItem } from '../types/vault';
 import {
   exportOriginal,
   exportToCSV,
@@ -204,7 +203,6 @@ export function ItemEditorModal({
   const exportRef = useRef<HTMLDivElement | null>(null);
   const moreRef = useRef<HTMLDivElement | null>(null);
 
-  const catMeta = getCategoryMeta(item.category);
 
   // Stop speech synthesis cleanly on close/unmount
   useEffect(() => {
@@ -412,35 +410,23 @@ export function ItemEditorModal({
 
             <span className="h-4 w-px bg-[var(--border-subtle)] hidden sm:block" />
 
-            {/* Subtle Category & Folder Breadcrumb Selectors */}
+            {/* Folder Selector */}
             <div className="hidden md:flex items-center gap-1.5 text-[12.5px]">
               <span
-                className="w-2 h-2 rounded-full shrink-0"
-                style={{ backgroundColor: catMeta.dot }}
+                className="w-2.5 h-2.5 rounded-full shrink-0"
+                style={{
+                  backgroundColor:
+                    folders.find((f) => f.id === item.folderId)?.color || 'var(--accent)',
+                }}
               />
-              <select
-                value={item.category}
-                onChange={(e) => onUpdate(item.id, { category: e.target.value as CategoryId })}
-                aria-label="Category"
-                className="bg-transparent text-secondary hover:text-primary font-medium focus:outline-none cursor-pointer rounded-md px-1 py-0.5 hover:bg-muted-fill"
-              >
-                {CATEGORIES.map((c) => (
-                  <option key={c.id} value={c.id} className="bg-surface text-primary">
-                    {c.short}
-                  </option>
-                ))}
-              </select>
-
-              <span className="text-muted">/</span>
-
               <select
                 value={item.folderId || ''}
                 onChange={(e) => onUpdate(item.id, { folderId: e.target.value || null })}
                 aria-label="Folder"
-                className="bg-transparent text-secondary hover:text-primary focus:outline-none cursor-pointer rounded-md px-1 py-0.5 hover:bg-muted-fill"
+                className="bg-transparent text-secondary hover:text-primary font-medium focus:outline-none cursor-pointer rounded-md px-1.5 py-0.5 hover:bg-muted-fill"
               >
                 <option value="" className="bg-surface text-primary">
-                  Unfiled
+                  My Drive (Unfiled)
                 </option>
                 {folders.map((f) => (
                   <option key={f.id} value={f.id} className="bg-surface text-primary">

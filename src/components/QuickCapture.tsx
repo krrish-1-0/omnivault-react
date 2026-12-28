@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   ArrowRight,
   LayoutTemplate,
@@ -9,8 +9,6 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { getCategoryMeta } from '../constants/categories';
-import { autoCategorize } from '../utils/categorize';
 
 interface QuickCaptureProps {
   onQuickSave: (text: string) => void;
@@ -35,12 +33,6 @@ export function QuickCapture({
   const [listening, setListening] = useState(false);
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
-
-  const detectedMeta = useMemo(() => {
-    if (!text.trim()) return null;
-    const catId = autoCategorize('', text);
-    return getCategoryMeta(catId);
-  }, [text]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -190,19 +182,6 @@ export function QuickCapture({
           </div>
         </div>
 
-        {/* Live auto-sort preview (only shown while typing) */}
-        {detectedMeta && (
-          <div className="px-4 py-1.5 border-t border-subtle flex items-center justify-between text-[11.5px] text-muted">
-            <span className="flex items-center gap-1.5">
-              <span
-                className="w-2 h-2 rounded-full"
-                style={{ backgroundColor: detectedMeta.dot }}
-              />
-              Auto-saving to <strong className="text-secondary font-medium">{detectedMeta.id}</strong>
-            </span>
-            <span className="hidden sm:inline">Press Enter to save</span>
-          </div>
-        )}
       </form>
     </div>
   );

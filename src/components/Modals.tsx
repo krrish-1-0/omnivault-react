@@ -15,7 +15,6 @@ import {
   Table,
   Trash2,
   Undo2,
-  Wand2,
   X,
 } from 'lucide-react';
 import { buildTemplates, getCategoryMeta } from '../constants/categories';
@@ -34,7 +33,6 @@ interface CommandPaletteProps {
   onOpenSketchpad: () => void;
   onOpenTemplates: () => void;
   onToggleTheme: () => void;
-  onAutoArrange: () => void;
   theme: 'dark' | 'light';
 }
 
@@ -47,7 +45,6 @@ export function CommandPaletteModal({
   onOpenSketchpad,
   onOpenTemplates,
   onToggleTheme,
-  onAutoArrange,
   theme,
 }: CommandPaletteProps) {
   const [query, setQuery] = useState('');
@@ -89,14 +86,6 @@ export function CommandPaletteModal({
         run: onOpenTemplates,
       },
       {
-        id: 'act-sort',
-        group: 'Actions',
-        label: 'Auto-sort all items',
-        hint: 'Organize',
-        icon: <Wand2 className="w-4 h-4 text-muted" />,
-        run: onAutoArrange,
-      },
-      {
         id: 'act-theme',
         group: 'Actions',
         label: theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme',
@@ -134,7 +123,7 @@ export function CommandPaletteModal({
       });
 
     return [...actions, ...matchedItems];
-  }, [items, query, theme, onNewNote, onNewCsv, onOpenSketchpad, onOpenTemplates, onAutoArrange, onToggleTheme, onOpenItem]);
+  }, [items, query, theme, onNewNote, onNewCsv, onOpenSketchpad, onOpenTemplates, onToggleTheme, onOpenItem]);
 
   useEffect(() => {
     setActiveIndex(0);

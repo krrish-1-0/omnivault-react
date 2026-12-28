@@ -107,7 +107,7 @@ export function CategoryBoardView({
 interface InsightsViewProps {
   items: VaultItem[];
   folders: VaultFolder[];
-  onSelectCategory: (cat: CategoryId) => void;
+  onSelectFolder: (folderId: string | null) => void;
   onClickTag: (tag: string) => void;
   onOpenSyncModal: () => void;
 }
@@ -115,7 +115,7 @@ interface InsightsViewProps {
 export function InsightsView({
   items,
   folders,
-  onSelectCategory,
+  onSelectFolder,
   onClickTag,
   onOpenSyncModal,
 }: InsightsViewProps) {
@@ -212,28 +212,28 @@ export function InsightsView({
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <div className="lg:col-span-2 vault-card p-5 space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-[14.5px] font-semibold text-primary">Items by Category</h2>
-            <span className="text-[12px] text-muted">Click any row to open</span>
+            <h2 className="text-[14.5px] font-semibold text-primary">Items by Folder</h2>
+            <span className="text-[12px] text-muted">Click any folder to open</span>
           </div>
 
           <div className="space-y-2.5">
-            {CATEGORIES.map((cat) => {
-              const count = active.filter((i) => i.category === cat.id).length;
+            {folders.map((folder) => {
+              const count = active.filter((i) => i.folderId === folder.id).length;
               const pct = active.length ? Math.round((count / active.length) * 100) : 0;
               return (
                 <button
-                  key={cat.id}
+                  key={folder.id}
                   type="button"
-                  onClick={() => onSelectCategory(cat.id)}
+                  onClick={() => onSelectFolder(folder.id)}
                   className="w-full text-left group space-y-1.5 rounded-lg p-1.5 -mx-1.5 hover:bg-muted-fill transition"
                 >
                   <div className="flex items-center justify-between text-[13px]">
                     <span className="flex items-center gap-2 font-medium text-primary">
                       <span
                         className="w-2.5 h-2.5 rounded-full"
-                        style={{ backgroundColor: cat.dot }}
+                        style={{ backgroundColor: folder.color }}
                       />
-                      {cat.id}
+                      {folder.name}
                     </span>
                     <span className="text-muted tabular-nums text-[12px]">
                       {count} <span className="opacity-70">({pct}%)</span>
@@ -242,12 +242,40 @@ export function InsightsView({
                   <div className="h-1.5 rounded-full bg-muted-fill overflow-hidden">
                     <div
                       className="h-full rounded-full transition-all duration-300"
-                      style={{ width: `${pct}%`, backgroundColor: cat.dot }}
+                      style={{ width: `${pct}%`, backgroundColor: folder.color }}
                     />
                   </div>
                 </button>
               );
             })}
+            {(() => {
+              const unfiledCount = active.filter((i) => !i.folderId).length;
+              if (unfiledCount === 0 && folders.length > 0) return null;
+              const pct = active.length ? Math.round((unfiledCount / active.length) * 100) : 0;
+              return (
+                <button
+                  type="button"
+                  onClick={() => onSelectFolder(null)}
+                  className="w-full text-left group space-y-1.5 rounded-lg p-1.5 -mx-1.5 hover:bg-muted-fill transition"
+                >
+                  <div className="flex items-center justify-between text-[13px]">
+                    <span className="flex items-center gap-2 font-medium text-secondary">
+                      <span className="w-2.5 h-2.5 rounded-full bg-slate-400" />
+                      Unfiled
+                    </span>
+                    <span className="text-muted tabular-nums text-[12px]">
+                      {unfiledCount} <span className="opacity-70">({pct}%)</span>
+                    </span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-muted-fill overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all duration-300 bg-slate-400"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </button>
+              );
+            })()}
           </div>
         </div>
 

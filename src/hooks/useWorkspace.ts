@@ -397,6 +397,16 @@ export function useWorkspace() {
     [commit, pushToast]
   );
 
+  const updateFolderColor = useCallback(
+    (folderId: string, color: string) => {
+      commit((prev) => ({
+        ...prev,
+        folders: prev.folders.map((f) => (f.id === folderId ? { ...f, color } : f)),
+      }));
+    },
+    [commit]
+  );
+
   const deleteFolder = useCallback(
     (folderId: string) => {
       commit((prev) => {
@@ -517,6 +527,7 @@ export function useWorkspace() {
     autoArrangeAll,
     createFolder,
     renameFolder,
+    updateFolderColor,
     deleteFolder,
     importFiles,
     importBackupJSON,

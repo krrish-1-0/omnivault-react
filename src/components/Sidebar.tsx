@@ -5,11 +5,10 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  Columns3,
   Download,
   FolderPlus,
   HelpCircle,
-  LayoutGrid,
+  HardDrive,
   Moon,
   MoreHorizontal,
   Pencil,
@@ -22,9 +21,8 @@ import {
   Vault,
   X,
 } from 'lucide-react';
-import { CATEGORIES } from '../constants/categories';
 import type { SyncStatus } from '../hooks/useWorkspace';
-import type { ActiveNav, CategoryId, VaultFolder, VaultItem } from '../types/vault';
+import type { ActiveNav, VaultFolder, VaultItem } from '../types/vault';
 
 interface SidebarProps {
   open: boolean;
@@ -76,7 +74,6 @@ export function Sidebar({
   const [renameValue, setRenameValue] = useState('');
   const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(new Set());
   const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
-  const [categoriesOpen, setCategoriesOpen] = useState(true);
   const [backupOpen, setBackupOpen] = useState(false);
   const backupRef = useRef<HTMLDivElement | null>(null);
 
@@ -94,9 +91,6 @@ export function Sidebar({
   const starredCount = activeItems.filter((i) => i.starred).length;
   const pinnedCount = activeItems.filter((i) => i.pinned).length;
   const trashCount = items.filter((i) => i.trashed).length;
-
-  const categoryCount = (catId: CategoryId) =>
-    activeItems.filter((i) => i.category === catId).length;
 
   const getDescendantIds = (folderId: string): Set<string> => {
     const set = new Set<string>([folderId]);
@@ -328,39 +322,39 @@ export function Sidebar({
     );
   };
 
-  const primaryNav: { id: ActiveNav; label: string; icon: React.ReactNode; count?: number }[] = [
+  const primaryNav: Array<{
+    id: ActiveNav;
+    label: string;
+    icon: React.ReactNode;
+    count?: number;
+  }> = [
     {
       id: 'all',
-      label: 'All Items',
-      icon: <LayoutGrid className="w-4 h-4 nav-icon shrink-0" />,
-      count: activeItems.length,
+      label: 'My Drive',
+      icon: <HardDrive className="w-4 h-4 shrink-0 text-indigo-400" />,
+      count: rootFolders.length || undefined,
     },
     {
       id: 'pinned',
       label: 'Pinned',
-      icon: <Pin className="w-4 h-4 nav-icon shrink-0" />,
+      icon: <Pin className="w-4 h-4 shrink-0 text-amber-400" />,
       count: pinnedCount || undefined,
     },
     {
       id: 'starred',
       label: 'Starred',
-      icon: <Star className="w-4 h-4 nav-icon shrink-0" />,
+      icon: <Star className="w-4 h-4 shrink-0 text-yellow-400" />,
       count: starredCount || undefined,
-    },
-    {
-      id: 'board',
-      label: 'Board',
-      icon: <Columns3 className="w-4 h-4 nav-icon shrink-0" />,
     },
     {
       id: 'insights',
       label: 'Insights',
-      icon: <BarChart3 className="w-4 h-4 nav-icon shrink-0" />,
+      icon: <BarChart3 className="w-4 h-4 shrink-0 text-cyan-400" />,
     },
     {
       id: 'trash',
       label: 'Trash',
-      icon: <Trash2 className="w-4 h-4 nav-icon shrink-0" />,
+      icon: <Trash2 className="w-4 h-4 shrink-0 text-rose-400" />,
       count: trashCount || undefined,
     },
   ];
@@ -520,53 +514,6 @@ export function Sidebar({
             )}
           </div>
 
-          {/* Categories (collapsible) */}
-          <div>
-            <button
-              type="button"
-              onClick={() => setCategoriesOpen((v) => !v)}
-              className="w-full px-2.5 mb-1.5 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-muted hover:text-primary transition"
-            >
-              <span>Categories</span>
-              {categoriesOpen ? (
-                <ChevronDown className="w-3.5 h-3.5" />
-              ) : (
-                <ChevronRight className="w-3.5 h-3.5" />
-              )}
-            </button>
-
-            {categoriesOpen && (
-              <div className="space-y-0.5">
-                {CATEGORIES.map((cat) => {
-                  const navKey: ActiveNav = `category:${cat.id}`;
-                  const count = categoryCount(cat.id);
-                  return (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => handleSelect(navKey)}
-                      className={`nav-row w-full flex items-center justify-between px-2.5 py-1.5 ${
-                        activeNav === navKey ? 'is-active' : ''
-                      }`}
-                    >
-                      <span className="flex items-center gap-2.5 min-w-0">
-                        <span
-                          className="w-2 h-2 rounded-full shrink-0"
-                          style={{ backgroundColor: cat.dot }}
-                        />
-                        <span className="truncate">{cat.short}</span>
-                      </span>
-                      {count > 0 && (
-                        <span className="text-[11.5px] text-muted tabular-nums font-medium">
-                          {count}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
         </div>
 
         {/* Footer Controls */}
