@@ -365,12 +365,13 @@ export function useWorkspace() {
   }, [commit, pushToast]);
 
   const createFolder = useCallback(
-    (name: string, color?: string, parentId?: string | null): VaultFolder => {
+    (name: string, color?: string, parentId?: string | null, icon?: string): VaultFolder => {
       const trimmed = name.trim() || 'New Folder';
       const folder: VaultFolder = {
         id: generateId('fld'),
         name: trimmed,
         color: color || FOLDER_COLORS[(state?.folders.length || 0) % FOLDER_COLORS.length],
+        icon: icon || 'folder',
         parentId: parentId ?? null,
         createdAt: Date.now(),
       };
@@ -397,15 +398,71 @@ export function useWorkspace() {
     [commit, pushToast]
   );
 
-  const updateFolderColor = useCallback(
-    (folderId: string, color: string) => {
+  const updateFolderStyle = useCallback(
+    (folderId: string, patch: { color?: string; icon?: string }) => {
       commit((prev) => ({
         ...prev,
-        folders: prev.folders.map((f) => (f.id === folderId ? { ...f, color } : f)),
+        folders: prev.folders.map((f) => (f.id === folderId ? { ...f, ...patch } : f)),
       }));
     },
     [commit]
   );
+
+  const arrangeUnfiledIntoFolders = useCallback(() => {
+    let movedCount = 0;
+    commit((prev) => {
+      const folderIds = new Set(prev.folders.map((f) => f.id));
+      const nextFolders = [...prev.folders];
+
+      const ensureFolder = (name: string, color: string, icon: string): string => {
+        const existing = nextFolders.find(
+          (f) => !f.parentId && f.name.toLowerCase() === name.toLowerCase()
+        );
+        if (existing) return existing.id;
+        const created: VaultFolder = {
+          id: generateId('fld'),
+          name,
+          color,
+          icon,
+          parentId: null,
+          createdAt: Date.now(),
+        };
+        nextFolders.push(created);
+        return created.id;
+      };
+
+      const nextItems = prev.items.map((item) => {
+        if (item.trashed) return item;
+        if (item.folderId && folderIds.has(item.folderId)) return item;
+
+        let targetId: string;
+        if (item.type === 'csv') {
+          targetId = ensureFolder('Spreadsheets', '#f59e0b', 'wallet');
+        } else if (item.type === 'code') {
+          targetId = ensureFolder('Code & Scripts', '#8b5cf6', 'code');
+        } else if (item.type === 'link') {
+          targetId = ensureFolder('Links & Bookmarks', '#06b6d4', 'globe');
+        } else if (item.type === 'image' || item.type === 'pdf' || item.type === 'file') {
+          targetId = ensureFolder('Media & Files', '#ec4899', 'image');
+        } else if (/^\s*-\s*\[[ xX]\]/m.test(item.content)) {
+          targetId = ensureFolder('Tasks & Checklists', '#10b981', 'check');
+        } else {
+          targetId = ensureFolder('Notes & Docs', '#3b82f6', 'file');
+        }
+        movedCount++;
+        return { ...item, folderId: targetId, updatedAt: Date.now() };
+      });
+
+      return { ...prev, folders: nextFolders, items: nextItems };
+    });
+
+    pushToast(
+      movedCount > 0
+        ? `Arranged ${movedCount} ${movedCount === 1 ? 'file' : 'files'} into folders`
+        : 'All files are already organized in folders',
+      'success'
+    );
+  }, [commit, pushToast]);
 
   const deleteFolder = useCallback(
     (folderId: string) => {
@@ -527,7 +584,8 @@ export function useWorkspace() {
     autoArrangeAll,
     createFolder,
     renameFolder,
-    updateFolderColor,
+    updateFolderStyle,
+    arrangeUnfiledIntoFolders,
     deleteFolder,
     importFiles,
     importBackupJSON,

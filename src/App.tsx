@@ -5,6 +5,7 @@ import {
   FileText,
   FolderOpen,
   RotateCcw,
+  Sparkles,
   Trash2,
   UploadCloud,
   X,
@@ -45,7 +46,8 @@ export function App() {
     moveItemsToFolder,
     createFolder,
     renameFolder,
-    updateFolderColor,
+    updateFolderStyle,
+    arrangeUnfiledIntoFolders,
     deleteFolder,
     importFiles,
     importBackupJSON,
@@ -225,6 +227,13 @@ export function App() {
     const idSet = new Set(folders.map((f) => f.id));
     return folders.filter((f) => !f.parentId || !idSet.has(f.parentId)).length;
   }, [folders]);
+
+  const unfiledItems = useMemo(() => {
+    const idSet = new Set(folders.map((f) => f.id));
+    return items
+      .filter((i) => !i.trashed && (!i.folderId || !idSet.has(i.folderId)))
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+  }, [items, folders]);
 
   const hasSubfoldersInActiveFolder = useMemo(
     () => (activeFolderId ? folders.some((f) => f.parentId === activeFolderId) : false),
@@ -419,12 +428,16 @@ export function App() {
                 activeFolderId={activeFolderId}
                 folders={folders}
                 items={items}
+                unfiledCount={unfiledItems.length}
                 homeFoldersOnly={homeFoldersOnly}
                 onToggleHomeFoldersOnly={setHomeFoldersOnly}
                 onSelectNav={(nav) => updatePrefs({ activeNav: nav })}
-                onCreateFolder={(name, color, parentId) => createFolder(name, color, parentId)}
+                onCreateFolder={(name, color, parentId, icon) =>
+                  createFolder(name, color, parentId, icon)
+                }
                 onRenameFolder={renameFolder}
-                onUpdateFolderColor={updateFolderColor}
+                onUpdateFolderStyle={updateFolderStyle}
+                onArrangeUnfiled={arrangeUnfiledIntoFolders}
                 onDeleteFolder={deleteFolder}
                 onDropItemToFolder={(itemId, folderId) => moveItemsToFolder([itemId], folderId)}
               />
@@ -519,7 +532,28 @@ export function App() {
             )}
 
             {/* View Body */}
-            {isHomeFoldersOnlyView ? null : prefs.activeNav === 'insights' ? (
+            {isHomeFoldersOnlyView ? (
+              unfiledItems.length > 0 ? (
+                <section className="space-y-3 pt-2 animate-fade-up">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <h2 className="text-[11.5px] font-semibold uppercase tracking-wider text-muted">
+                        Unfiled Notes &amp; Files ({unfiledItems.length})
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={arrangeUnfiledIntoFolders}
+                      className="btn-secondary px-3 py-1.5 rounded-xl text-[12px] inline-flex items-center gap-1.5 text-primary hover:border-[var(--accent-border)]"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                      <span>Arrange into Folders</span>
+                    </button>
+                  </div>
+                  <div className={layoutClass}>{unfiledItems.map(renderItemCard)}</div>
+                </section>
+              ) : null
+            ) : prefs.activeNav === 'insights' ? (
               <InsightsView
                 items={items}
                 folders={folders}

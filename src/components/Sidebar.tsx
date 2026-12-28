@@ -22,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import type { SyncStatus } from '../hooks/useWorkspace';
+import { FolderIcon } from './FolderIcon';
 import type { ActiveNav, VaultFolder, VaultItem } from '../types/vault';
 
 interface SidebarProps {
@@ -232,10 +233,9 @@ export function Sidebar({
                   onClick={() => handleSelect(navKey)}
                   className="flex items-center gap-2 min-w-0 flex-1 text-left py-0.5"
                 >
-                  <span
-                    className="w-2.5 h-2.5 rounded-full shrink-0"
-                    style={{ backgroundColor: folder.color }}
-                  />
+                  <span className="shrink-0" style={{ color: folder.color }}>
+                    <FolderIcon name={folder.icon} className="w-3.5 h-3.5" />
+                  </span>
                   <span className="truncate">{folder.name}</span>
                 </button>
               </div>
