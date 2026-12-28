@@ -365,12 +365,13 @@ export function useWorkspace() {
   }, [commit, pushToast]);
 
   const createFolder = useCallback(
-    (name: string, color?: string): VaultFolder => {
+    (name: string, color?: string, parentId?: string | null): VaultFolder => {
       const trimmed = name.trim() || 'New Folder';
       const folder: VaultFolder = {
         id: generateId('fld'),
         name: trimmed,
         color: color || FOLDER_COLORS[(state?.folders.length || 0) % FOLDER_COLORS.length],
+        parentId: parentId ?? null,
         createdAt: Date.now(),
       };
       commit((prev) => ({
@@ -399,13 +400,19 @@ export function useWorkspace() {
   const deleteFolder = useCallback(
     (folderId: string) => {
       commit((prev) => {
+        const target = prev.folders.find((f) => f.id === folderId);
+        const fallbackParent = target?.parentId ?? null;
         const nextNav: ActiveNav =
-          prev.prefs.activeNav === `folder:${folderId}` ? 'all' : prev.prefs.activeNav;
+          prev.prefs.activeNav === `folder:${folderId}`
+            ? (fallbackParent ? `folder:${fallbackParent}` : 'all')
+            : prev.prefs.activeNav;
         return {
           ...prev,
-          folders: prev.folders.filter((f) => f.id !== folderId),
+          folders: prev.folders
+            .filter((f) => f.id !== folderId)
+            .map((f) => (f.parentId === folderId ? { ...f, parentId: fallbackParent } : f)),
           items: prev.items.map((item) =>
-            item.folderId === folderId ? { ...item, folderId: null } : item
+            item.folderId === folderId ? { ...item, folderId: fallbackParent } : item
           ),
           prefs: { ...prev.prefs, activeNav: nextNav },
         };

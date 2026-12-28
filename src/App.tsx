@@ -109,7 +109,25 @@ export function App() {
       if (item.trashed) return false;
       if (nav === 'starred' && !item.starred) return false;
       if (nav === 'pinned' && !item.pinned) return false;
-      if (nav.startsWith('folder:')) { const targetId = nav.slice(7); const allowed = new Set<string>([targetId]); let added = true; while (added) { added = false; for (const f of folders) { if (f.parentId && allowed.has(f.parentId) && !allowed.has(f.id)) { allowed.add(f.id); added = true; } } } if (!item.folderId || !allowed.has(item.folderId)) return false; }
+      if (nav.startsWith('folder:')) {
+        const targetId = nav.slice(7);
+        if (searchQuery.trim()) {
+          const allowed = new Set<string>([targetId]);
+          let added = true;
+          while (added) {
+            added = false;
+            for (const f of folders) {
+              if (f.parentId && allowed.has(f.parentId) && !allowed.has(f.id)) {
+                allowed.add(f.id);
+                added = true;
+              }
+            }
+          }
+          if (!item.folderId || !allowed.has(item.folderId)) return false;
+        } else if (item.folderId !== targetId) {
+          return false;
+        }
+      }
       if (nav.startsWith('category:') && item.category !== nav.slice(9)) return false;
       if (nav === 'all' && categoryFilter !== 'all' && item.category !== categoryFilter) {
         return false;
@@ -204,9 +222,22 @@ export function App() {
     pushToast(`Created from "${tpl.name}"`, 'success');
   };
 
+  const isHomeFoldersOnlyView =
+    prefs.activeNav === 'all' && homeFoldersOnly && !searchQuery.trim();
+
+  const rootFolderCount = useMemo(() => {
+    const idSet = new Set(folders.map((f) => f.id));
+    return folders.filter((f) => !f.parentId || !idSet.has(f.parentId)).length;
+  }, [folders]);
+
+  const hasSubfoldersInActiveFolder = useMemo(
+    () => (activeFolderId ? folders.some((f) => f.parentId === activeFolderId) : false),
+    [folders, activeFolderId]
+  );
+
   const viewTitle = (() => {
     const nav = prefs.activeNav;
-    if (nav === 'all') return 'All Items';
+    if (nav === 'all') return homeFoldersOnly ? 'My Drive' : 'All Items';
     if (nav === 'pinned') return 'Pinned';
     if (nav === 'starred') return 'Starred';
     if (nav === 'board') return 'Board';
@@ -347,7 +378,13 @@ export function App() {
       <div className="flex-1 flex flex-col min-w-0 h-[100dvh]">
         <HeaderBar
           viewTitle={viewTitle}
-          itemCount={isCollectionView ? visibleItems.length : undefined}
+          itemCount={
+            isHomeFoldersOnlyView
+              ? rootFolderCount
+              : isCollectionView
+                ? visibleItems.length
+                : undefined
+          }
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
           viewMode={prefs.viewMode}
@@ -367,8 +404,8 @@ export function App() {
 
         <main className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 py-5">
           <div className="max-w-[1360px] mx-auto space-y-5 pb-20">
-            {/* Quick Capture (hidden on Trash / Board / Insights) */}
-            {isCollectionView && !isTrashView && (
+            {/* Quick Capture (hidden on Home Folders-Only / Trash / Board / Insights) */}
+            {isCollectionView && !isTrashView && !isHomeFoldersOnlyView && (
               <QuickCapture
                 onQuickSave={(text) => {
                   createItem({ content: text, folderId: activeFolderId });
@@ -552,6 +589,7 @@ export function App() {
                 onOpenSyncModal={() => setShareTargetItem(null)}
               />
             ) : visibleItems.length === 0 ? (
+              hasSubfoldersInActiveFolder && !searchQuery.trim() ? null : (
               <div className="py-16 px-4 text-center max-w-sm mx-auto space-y-3 animate-fade-up">
                 <div className="w-12 h-12 rounded-2xl bg-muted-fill text-muted flex items-center justify-center mx-auto">
                   {isTrashView ? (
@@ -606,6 +644,7 @@ export function App() {
                   )
                 )}
               </div>
+              )
             ) : (
               <div className="space-y-6 animate-fade-up">
                 {shouldSplitPinned && (
