@@ -1,42 +1,45 @@
 @import "tailwindcss";
 
 /* ==========================================================================
-   OmniVault Design System — Colorful Professional Drive (2026)
-   60-30-10 layered surfaces, indigo-to-cyan brand gradient, vivid folder hues
+   OmniVault Design System — Vibrant Colorful Drive (2026)
+   Layered dark/light surfaces, multi-hue aurora glow, vivid folder hues
    ========================================================================== */
 
 :root {
-  /* Deep Indigo-Tinted Charcoal Canvas (60%) */
-  --bg-app: #0b0d14;
-  --bg-sidebar: #10131e;
-  --bg-header: rgba(11, 13, 20, 0.84);
-  --bg-surface: #151927;
-  --bg-surface-hover: #1b2133;
-  --bg-elevated: #1a1f30;
-  --bg-input: #0e111b;
-  --bg-muted: rgba(148, 163, 184, 0.08);
+  /* Deep Indigo-Tinted Charcoal Canvas */
+  --bg-app: #0a0c15;
+  --bg-sidebar: #0f1220;
+  --bg-header: rgba(10, 12, 21, 0.86);
+  --bg-surface: #141929;
+  --bg-surface-hover: #1b2238;
+  --bg-elevated: #191f33;
+  --bg-input: #0d101c;
+  --bg-muted: rgba(148, 163, 184, 0.09);
 
   /* Crisp Containment */
-  --border-subtle: rgba(148, 163, 184, 0.11);
-  --border-default: rgba(148, 163, 184, 0.18);
-  --border-strong: rgba(148, 163, 184, 0.30);
+  --border-subtle: rgba(148, 163, 184, 0.13);
+  --border-default: rgba(148, 163, 184, 0.22);
+  --border-strong: rgba(148, 163, 184, 0.34);
 
   /* High-Contrast Ink Hierarchy (WCAG AA+) */
-  --text-primary: #f1f5f9;
-  --text-secondary: #a8b3cf;
+  --text-primary: #f8fafc;
+  --text-secondary: #b6c2df;
   --text-muted: #94a3b8;
-  --text-inverse: #0b0d14;
+  --text-inverse: #0a0c15;
 
-  /* Vibrant Indigo -> Blue -> Cyan Brand System (10%) */
+  /* Vibrant Indigo -> Fuchsia -> Cyan Brand System */
   --accent: #6366f1;
   --accent-hover: #818cf8;
   --accent-secondary: #06b6d4;
-  --accent-gradient: linear-gradient(135deg, #6366f1 0%, #3b82f6 55%, #06b6d4 100%);
-  --accent-gradient-hover: linear-gradient(135deg, #818cf8 0%, #60a5fa 55%, #22d3ee 100%);
-  --accent-soft: rgba(99, 102, 241, 0.16);
-  --accent-border: rgba(99, 102, 241, 0.42);
+  --accent-gradient: linear-gradient(135deg, #6366f1 0%, #8b5cf6 48%, #06b6d4 100%);
+  --accent-gradient-hover: linear-gradient(135deg, #818cf8 0%, #a78bfa 48%, #22d3ee 100%);
+  --accent-soft: rgba(99, 102, 241, 0.18);
+  --accent-border: rgba(129, 140, 248, 0.48);
   --accent-ink: #ffffff;
-  --ambient-glow: radial-gradient(75% 42% at 50% 0%, rgba(99, 102, 241, 0.14) 0%, rgba(6, 182, 212, 0.06) 45%, transparent 100%);
+  --ambient-glow:
+    radial-gradient(52% 38% at 15% 0%, rgba(236, 72, 153, 0.14) 0%, transparent 70%),
+    radial-gradient(55% 42% at 50% 0%, rgba(99, 102, 241, 0.18) 0%, transparent 72%),
+    radial-gradient(52% 38% at 88% 0%, rgba(6, 182, 212, 0.15) 0%, transparent 70%);
 
   /* Semantic Status */
   --success: #10b981;
@@ -44,26 +47,26 @@
   --danger: #f43f5e;
 
   /* Layered Elevation */
-  --shadow-card: 0 2px 6px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.045);
-  --shadow-card-hover: 0 14px 32px -12px rgba(2, 6, 23, 0.72), 0 0 0 1px rgba(99, 102, 241, 0.22);
-  --shadow-popover: 0 20px 48px -12px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(148, 163, 184, 0.12);
-  --shadow-modal: 0 30px 76px -16px rgba(0, 0, 0, 0.84), 0 0 0 1px rgba(148, 163, 184, 0.14);
+  --shadow-card: 0 3px 10px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --shadow-card-hover: 0 16px 36px -12px rgba(2, 6, 23, 0.78), 0 0 0 1px rgba(129, 140, 248, 0.28);
+  --shadow-popover: 0 20px 48px -12px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(148, 163, 184, 0.14);
+  --shadow-modal: 0 30px 76px -16px rgba(0, 0, 0, 0.84), 0 0 0 1px rgba(148, 163, 184, 0.16);
 }
 
 html.light {
-  /* Soft Luminous Cloud-White Canvas (60%) */
-  --bg-app: #f5f7fc;
+  /* Soft Luminous Cloud-White Canvas */
+  --bg-app: #f4f6fd;
   --bg-sidebar: #ffffff;
-  --bg-header: rgba(245, 247, 252, 0.86);
+  --bg-header: rgba(244, 246, 253, 0.88);
   --bg-surface: #ffffff;
   --bg-surface-hover: #f8faff;
   --bg-elevated: #ffffff;
-  --bg-input: #eef2f9;
-  --bg-muted: rgba(79, 70, 229, 0.055);
+  --bg-input: #eef2fb;
+  --bg-muted: rgba(79, 70, 229, 0.065);
 
-  --border-subtle: rgba(15, 23, 42, 0.08);
-  --border-default: rgba(15, 23, 42, 0.13);
-  --border-strong: rgba(15, 23, 42, 0.24);
+  --border-subtle: rgba(15, 23, 42, 0.09);
+  --border-default: rgba(15, 23, 42, 0.14);
+  --border-strong: rgba(15, 23, 42, 0.25);
 
   --text-primary: #0f172a;
   --text-secondary: #475569;
@@ -73,19 +76,22 @@ html.light {
   --accent: #4f46e5;
   --accent-hover: #4338ca;
   --accent-secondary: #0891b2;
-  --accent-gradient: linear-gradient(135deg, #4f46e5 0%, #2563eb 55%, #0891b2 100%);
-  --accent-gradient-hover: linear-gradient(135deg, #4338ca 0%, #1d4ed8 55%, #0e7490 100%);
-  --accent-soft: rgba(79, 70, 229, 0.10);
-  --accent-border: rgba(79, 70, 229, 0.30);
+  --accent-gradient: linear-gradient(135deg, #4f46e5 0%, #7c3aed 48%, #0891b2 100%);
+  --accent-gradient-hover: linear-gradient(135deg, #4338ca 0%, #6d28d9 48%, #0e7490 100%);
+  --accent-soft: rgba(79, 70, 229, 0.12);
+  --accent-border: rgba(79, 70, 229, 0.34);
   --accent-ink: #ffffff;
-  --ambient-glow: radial-gradient(75% 42% at 50% 0%, rgba(99, 102, 241, 0.10) 0%, rgba(6, 182, 212, 0.05) 45%, transparent 100%);
+  --ambient-glow:
+    radial-gradient(52% 38% at 15% 0%, rgba(236, 72, 153, 0.10) 0%, transparent 70%),
+    radial-gradient(55% 42% at 50% 0%, rgba(99, 102, 241, 0.12) 0%, transparent 72%),
+    radial-gradient(52% 38% at 88% 0%, rgba(6, 182, 212, 0.11) 0%, transparent 70%);
 
   --success: #059669;
   --warning: #d97706;
   --danger: #e11d48;
 
-  --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.05), 0 4px 12px -4px rgba(79, 70, 229, 0.05);
-  --shadow-card-hover: 0 14px 30px -12px rgba(79, 70, 229, 0.18), 0 2px 6px -2px rgba(15, 23, 42, 0.06);
+  --shadow-card: 0 2px 6px rgba(15, 23, 42, 0.05), 0 6px 16px -6px rgba(79, 70, 229, 0.08);
+  --shadow-card-hover: 0 16px 32px -12px rgba(79, 70, 229, 0.22), 0 2px 8px -2px rgba(15, 23, 42, 0.07);
   --shadow-popover: 0 16px 38px -10px rgba(15, 23, 42, 0.16), 0 0 0 1px rgba(15, 23, 42, 0.07);
   --shadow-modal: 0 30px 68px -16px rgba(15, 23, 42, 0.22), 0 0 0 1px rgba(15, 23, 42, 0.08);
 }
@@ -145,12 +151,12 @@ body {
 .shadow-popover { box-shadow: var(--shadow-popover); }
 .shadow-modal { box-shadow: var(--shadow-modal); }
 
-/* Harmonious 12px Cards (Craft × Linear) */
+/* Harmonious 14px Cards */
 .vault-card {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-card);
-  border-radius: 12px;
+  border-radius: 14px;
   transition:
     background-color 150ms ease,
     border-color 150ms ease,
@@ -162,7 +168,7 @@ body {
   background-color: var(--bg-surface-hover);
   border-color: var(--border-default);
   box-shadow: var(--shadow-card-hover);
-  transform: translateY(-1px);
+  transform: translateY(-2px);
 }
 
 .vault-card.is-selected {
@@ -170,7 +176,7 @@ body {
   box-shadow: 0 0 0 2px var(--accent-soft), var(--shadow-card);
 }
 
-/* Tactile Buttons */
+/* Tactile Buttons & Ambient Canvas */
 .bg-app-ambient {
   background-image: var(--ambient-glow);
   background-repeat: no-repeat;
@@ -180,30 +186,31 @@ body {
   background-color: var(--bg-surface);
   box-shadow: var(--shadow-card);
   transition:
-    background-color 150ms ease,
-    border-color 150ms ease,
-    box-shadow 190ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 190ms cubic-bezier(0.22, 1, 0.36, 1);
+    background-color 160ms ease,
+    border-color 160ms ease,
+    box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .drive-folder-card:hover {
-  background-color: var(--bg-surface-hover);
-  box-shadow: var(--shadow-card-hover);
-  transform: translateY(-2px);
+  box-shadow:
+    0 18px 36px -14px color-mix(in srgb, var(--folder-color, var(--accent)) 45%, rgba(2, 6, 23, 0.72)),
+    0 0 0 1px color-mix(in srgb, var(--folder-color, var(--accent)) 55%, transparent);
+  transform: translateY(-3px);
 }
 
 .btn-primary {
   background: var(--accent-gradient);
   color: var(--accent-ink);
   font-weight: 600;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 4px 14px -4px rgba(99, 102, 241, 0.52);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 6px 18px -5px rgba(139, 92, 246, 0.55);
   transition: filter 130ms ease, transform 110ms ease, box-shadow 150ms ease, opacity 130ms ease;
 }
 
 .btn-primary:hover {
   background: var(--accent-gradient-hover);
-  box-shadow: 0 6px 20px -4px rgba(99, 102, 241, 0.65);
+  box-shadow: 0 8px 24px -5px rgba(139, 92, 246, 0.7);
 }
 
 .btn-primary:active {
@@ -380,7 +387,7 @@ body {
 }
 
 .ov-prose.is-serif {
-  font-family: 'Newsreader', Georgia, Cambria, serif;
+  font-family: 'Newsreader', Georgia, Cambria, 'Times New Roman', serif;
   font-size: 17px;
   line-height: 1.78;
 }
@@ -473,6 +480,7 @@ body {
     animation: none !important;
   }
   .vault-card,
+  .drive-folder-card,
   .btn-primary,
   .btn-secondary,
   .btn-ghost {
@@ -482,7 +490,7 @@ body {
 
 /* Accessible keyboard focus ring */
 button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
-  outline: 2px solid var(--accent, #3b82f6);
+  outline: 2px solid var(--accent, #6366f1);
   outline-offset: 2px;
 }
 
@@ -507,11 +515,9 @@ html, body, #root {
   min-height: 100dvh;
   font-feature-settings: "cv01" 1, "ss03" 1;
 }
-/* Tabular numerals for timestamps, word counts, folder counts, and shortcuts */
 time, kbd, code, .font-mono, [data-count] {
   font-variant-numeric: tabular-nums lining-nums;
 }
-/* Calm reading measure and breathing room */
 .ov-prose {
   max-width: 68ch;
   line-height: 1.65;
@@ -519,7 +525,6 @@ time, kbd, code, .font-mono, [data-count] {
 button:not(:disabled), a, [role="button"] {
   touch-action: manipulation;
 }
-/* Safe-area bottom padding for mobile drawers & capture bars */
 .fixed.bottom-0, [class*="bottom-0"] {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
 }
@@ -530,7 +535,7 @@ button:not(:disabled), a, [role="button"] {
   }
 }
 @media (prefers-contrast: more) {
-  .vault-card, button, input, textarea {
+  .vault-card, .drive-folder-card, button, input, textarea {
     border-width: 1.5px !important;
   }
 }
