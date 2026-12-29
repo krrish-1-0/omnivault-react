@@ -60,6 +60,7 @@ export function HeaderBar({
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     const onOutside = (e: MouseEvent) => {
@@ -70,6 +71,24 @@ export function HeaderBar({
     if (menuOpen) document.addEventListener('mousedown', onOutside);
     return () => document.removeEventListener('mousedown', onOutside);
   }, [menuOpen]);
+
+  // Press '/' anywhere outside inputs to focus search immediately
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) {
+        return;
+      }
+      if (searchInputRef.current) {
+        e.preventDefault();
+        searchInputRef.current.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   return (
     <header className="sticky top-0 z-20 h-14 px-4 sm:px-6 bg-header backdrop-blur-md border-b border-subtle flex items-center justify-between gap-3 shrink-0">
@@ -113,10 +132,11 @@ export function HeaderBar({
         <div className="relative w-full">
           <Search className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
+            ref={searchInputRef}
             type="text"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Search notes, tables, tags…"
+            placeholder="Search prompts, notes, tags… (press /)"
             className="field-input w-full rounded-lg pl-9 pr-16 py-1.5 text-[13.5px]"
           />
           {searchQuery ? (
@@ -141,7 +161,7 @@ export function HeaderBar({
         </div>
       </div>
 
-      {/* Right: View Switch + Single Primary New Menu */}
+      {/* Right: View Switch + Seamless Primary New Menu */}
       <div className="flex items-center gap-2 shrink-0">
         {showViewToggle && (
           <div className="hidden sm:inline-flex items-center rounded-lg bg-input border border-subtle p-0.5">
@@ -173,11 +193,11 @@ export function HeaderBar({
         )}
 
         <div className="relative" ref={menuRef}>
-          <div className="flex items-center">
+          <div className="inline-flex items-center rounded-lg overflow-hidden shadow-sm">
             <button
               type="button"
               onClick={onNewNote}
-              className="btn-primary h-8.5 pl-3 pr-2.5 rounded-l-lg text-[13px] flex items-center gap-1.5 border-r border-white/15"
+              className="btn-primary h-8.5 pl-3 pr-2.5 rounded-none text-[13px] flex items-center gap-1.5 border-r border-white/15"
             >
               <Plus className="w-4 h-4" />
               <span>New</span>
@@ -186,7 +206,7 @@ export function HeaderBar({
               type="button"
               onClick={() => setMenuOpen((v) => !v)}
               aria-label="More create options"
-              className="btn-primary h-8.5 px-1.5 rounded-r-lg flex items-center justify-center"
+              className="btn-primary h-8.5 px-2 rounded-none flex items-center justify-center"
             >
               <ChevronDown className="w-3.5 h-3.5" />
             </button>

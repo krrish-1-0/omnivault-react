@@ -1,7 +1,10 @@
+import { useState } from 'react';
 import {
+  Check,
   CheckSquare,
-  Copy,
+  ClipboardCopy,
   ExternalLink,
+  Files,
   FileText,
   Pin,
   RotateCcw,
@@ -31,12 +34,77 @@ interface ItemCardProps {
   onOpen: (item: VaultItem) => void;
   onToggleStar: (id: string) => void;
   onTogglePin: (id: string) => void;
+  onCopyItem?: (item: VaultItem) => void;
   onDuplicate: (id: string) => void;
   onTrash: (id: string) => void;
   onRestore: (id: string) => void;
   onPermanentDelete: (id: string) => void;
   onToggleChecklistLine: (itemId: string, lineIndex: number) => void;
   onClickTag: (tag: string) => void;
+}
+
+function getContentTypeLabel(type: VaultItem['type']): string {
+  switch (type) {
+    case 'code':
+      return 'Code';
+    case 'csv':
+      return 'CSV';
+    case 'link':
+      return 'Link';
+    case 'image':
+      return 'Image';
+    case 'pdf':
+      return 'PDF';
+    case 'file':
+      return 'File';
+    default:
+      return 'Prompt';
+  }
+}
+
+function formatLengthBadge(content: string, fileSizeLabel: string): string {
+  const len = content.trim().length;
+  if (len > 0) {
+    if (len >= 1000) return `${(len / 1000).toFixed(1)}k chars`;
+    return `${len} chars`;
+  }
+  return fileSizeLabel;
+}
+
+function dedupePreview(preview: string, title: string): string {
+  const cleanPreview = preview.trim();
+  const cleanTitle = title.replace(/^[#*\s-]+/, '').trim();
+  if (!cleanPreview || !cleanTitle) return cleanPreview;
+
+  const normPreview = cleanPreview.replace(/\s+/g, ' ');
+  const normTitle = cleanTitle.replace(/\s+/g, ' ');
+  const lowerPreview = normPreview.toLowerCase();
+  const lowerTitle = normTitle.toLowerCase();
+
+  let stripped = cleanPreview;
+
+  if (lowerPreview.startsWith(lowerTitle)) {
+    // Strip matching title prefix from start of preview
+    const escaped = normTitle
+      .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      .replace(/\s+/g, '\\s+');
+    const re = new RegExp(`^\\s*${escaped}[\\s:—–-]*`, 'i');
+    stripped = cleanPreview.replace(re, '').trim();
+  } else {
+    // Check if the first line is largely the same as the title
+    const firstBreak = cleanPreview.indexOf('\n');
+    if (firstBreak > 0) {
+      const firstLine = cleanPreview.slice(0, firstBreak).trim().toLowerCase();
+      if (
+        firstLine.length >= 12 &&
+        (lowerTitle.startsWith(firstLine) || firstLine.startsWith(lowerTitle.slice(0, 28)))
+      ) {
+        stripped = cleanPreview.slice(firstBreak + 1).trim();
+      }
+    }
+  }
+
+  return stripped || cleanPreview;
 }
 
 export function ItemCard({
@@ -49,6 +117,7 @@ export function ItemCard({
   onOpen,
   onToggleStar,
   onTogglePin,
+  onCopyItem,
   onDuplicate,
   onTrash,
   onRestore,
@@ -56,14 +125,45 @@ export function ItemCard({
   onToggleChecklistLine,
   onClickTag,
 }: ItemCardProps) {
+  const [copied, setCopied] = useState(false);
+
   const cat = getCategoryMeta(item.category);
   const folder = folders.find((f) => f.id === item.folderId);
   const checklistLines = extractChecklistLines(item.content);
   const completedCount = checklistLines.filter((c) => c.checked).length;
   const csvRows = item.type === 'csv' ? parseCSV(item.content).slice(0, 4) : [];
   const firstUrl = item.type === 'link' ? extractFirstUrl(item.content) : null;
-  const cleanPreview = stripMarkdownPreview(item.content);
+  const rawPreview = stripMarkdownPreview(item.content);
+  const cleanPreview = dedupePreview(rawPreview, item.title);
   const fileSizeLabel = formatFileSize(item.fileSize);
+  const lengthBadge = formatLengthBadge(item.content, fileSizeLabel);
+  const badgeColor = folder ? folder.color : cat.dot;
+  const badgeLabel = folder ? folder.name : getContentTypeLabel(item.type);
+
+  const handleCopyPrompt = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const textToCopy = item.content || item.title;
+    if (!textToCopy) return;
+    try {
+      await navigator.clipboard.writeText(textToCopy);
+      setCopied(true);
+      onCopyItem?.(item);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // Clipboard fallback
+      const ta = document.createElement('textarea');
+      ta.value = textToCopy;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      setCopied(true);
+      onCopyItem?.(item);
+      window.setTimeout(() => setCopied(false), 1500);
+    }
+  };
 
   const handleDragStart = (e: React.DragEvent) => {
     e.dataTransfer.setData('text/omnivault-item', item.id);
@@ -101,8 +201,8 @@ export function ItemCard({
 
         <span
           className="w-2.5 h-2.5 rounded-full shrink-0"
-          style={{ backgroundColor: cat.dot }}
-          title={cat.id}
+          style={{ backgroundColor: badgeColor }}
+          title={badgeLabel}
         />
 
         <div className="min-w-0 flex-1">
@@ -127,9 +227,11 @@ export function ItemCard({
           </p>
         </div>
 
-        <span className="hidden md:inline-block text-[12px] text-muted shrink-0 w-24 text-right">
-          {cat.short}
-        </span>
+        {lengthBadge && (
+          <span className="hidden md:inline-block text-[11.5px] text-muted tabular-nums shrink-0 w-24 text-right">
+            {lengthBadge}
+          </span>
+        )}
 
         <span className="hidden sm:inline-block text-[12px] text-muted tabular-nums shrink-0 w-20 text-right">
           {formatRelativeTime(item.updatedAt)}
@@ -141,6 +243,19 @@ export function ItemCard({
         >
           {!item.trashed ? (
             <>
+              <button
+                type="button"
+                onClick={handleCopyPrompt}
+                title="Copy prompt"
+                className={`px-2 py-1 rounded-lg text-[11.5px] font-medium inline-flex items-center gap-1 transition ${
+                  copied
+                    ? 'bg-emerald-500/15 text-emerald-400'
+                    : 'text-muted hover:text-primary hover:bg-muted-fill'
+                }`}
+              >
+                {copied ? <Check className="w-3.5 h-3.5" /> : <ClipboardCopy className="w-3.5 h-3.5" />}
+                <span className="hidden sm:inline">{copied ? 'Copied' : 'Copy'}</span>
+              </button>
               <button
                 type="button"
                 onClick={() => onTogglePin(item.id)}
@@ -234,9 +349,9 @@ export function ItemCard({
             className={`w-2 h-2 rounded-full shrink-0 ${
               selected || selectionMode ? '' : 'group-hover:hidden'
             }`}
-            style={{ backgroundColor: cat.dot }}
+            style={{ backgroundColor: badgeColor }}
           />
-          <span className="text-[11.5px] font-medium text-muted truncate">{cat.short}</span>
+          <span className="text-[11.5px] font-medium text-secondary truncate">{badgeLabel}</span>
         </div>
 
         <div
@@ -389,58 +504,70 @@ export function ItemCard({
         )}
       </div>
 
-      {/* Folder / Primary Tag (Progressive Disclosure) */}
-      {(folder || item.tags.length > 0) && (
+      {/* Tags (only shown when item has tags, avoiding duplicate folder badge) */}
+      {item.tags.length > 0 && (
         <div
           className="flex items-center gap-1.5 pt-0.5 overflow-hidden"
           onClick={(e) => e.stopPropagation()}
         >
-          {folder && (
-            <span className="inline-flex items-center gap-1.5 text-[11px] px-2 py-0.5 rounded-md bg-muted-fill text-secondary shrink-0 max-w-[130px]">
-              <span
-                className="w-1.5 h-1.5 rounded-full shrink-0"
-                style={{ backgroundColor: folder.color }}
-              />
-              <span className="truncate">{folder.name}</span>
-            </span>
-          )}
-          {item.tags.slice(0, 1).map((t) => (
+          {item.tags.slice(0, 2).map((t) => (
             <button
               key={t}
               type="button"
               onClick={() => onClickTag(t)}
-              className="text-[11px] px-2 py-0.5 rounded-md bg-input border border-subtle text-muted hover:text-primary hover:border-default transition truncate max-w-[110px]"
+              className="text-[11px] px-2 py-0.5 rounded-md bg-input border border-subtle text-muted hover:text-primary hover:border-default transition truncate max-w-[115px]"
             >
               #{t}
             </button>
           ))}
-          {item.tags.length > 1 && (
+          {item.tags.length > 2 && (
             <span
-              title={item.tags.slice(1).map((t) => `#${t}`).join(', ')}
+              title={item.tags.slice(2).map((t) => `#${t}`).join(', ')}
               className="text-[11px] text-muted tabular-nums shrink-0"
             >
-              +{item.tags.length - 1}
+              +{item.tags.length - 2}
             </span>
           )}
         </div>
       )}
 
-      {/* Quiet Footer */}
+      {/* Quiet Footer with 1-Click Copy & Length */}
       <div
-        className="pt-2.5 border-t border-subtle flex items-center justify-between text-[11.5px] text-muted"
+        className="pt-2.5 border-t border-subtle flex items-center justify-between gap-2 text-[11.5px] text-muted"
         onClick={(e) => e.stopPropagation()}
       >
-        <span className="tabular-nums">{formatRelativeTime(item.updatedAt)}</span>
-        <div className="flex items-center gap-0.5">
+        <div className="flex items-center gap-1.5 min-w-0 truncate tabular-nums">
+          <span>{formatRelativeTime(item.updatedAt)}</span>
+          {lengthBadge && (
+            <>
+              <span className="opacity-50">·</span>
+              <span className="truncate">{lengthBadge}</span>
+            </>
+          )}
+        </div>
+        <div className="flex items-center gap-0.5 shrink-0">
           {!item.trashed ? (
             <>
               <button
                 type="button"
+                onClick={handleCopyPrompt}
+                title="Copy prompt text"
+                className={`px-2 py-1 rounded-md text-[11.5px] font-medium inline-flex items-center gap-1 transition ${
+                  copied
+                    ? 'bg-emerald-500/15 text-emerald-400'
+                    : 'text-secondary hover:text-primary hover:bg-muted-fill'
+                }`}
+              >
+                {copied ? <Check className="w-3 h-3" /> : <ClipboardCopy className="w-3 h-3" />}
+                <span>{copied ? 'Copied' : 'Copy'}</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => onDuplicate(item.id)}
-                title="Duplicate"
+                title="Duplicate item"
                 className="p-1 rounded-md opacity-0 group-hover:opacity-100 hover:bg-muted-fill hover:text-primary transition"
               >
-                <Copy className="w-3.5 h-3.5" />
+                <Files className="w-3.5 h-3.5" />
               </button>
               <button
                 type="button"

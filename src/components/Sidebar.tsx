@@ -226,11 +226,12 @@ export function Sidebar({
                     )}
                   </button>
                 ) : (
-                  <span className="w-4 shrink-0" />
+                  <span className="w-2 shrink-0" />
                 )}
                 <button
                   type="button"
                   onClick={() => handleSelect(navKey)}
+                  title={folder.name}
                   className="flex items-center gap-2 min-w-0 flex-1 text-left py-0.5"
                 >
                   <span className="shrink-0" style={{ color: folder.color }}>
@@ -240,37 +241,39 @@ export function Sidebar({
                 </button>
               </div>
               <div className="flex items-center gap-0.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCreatingParentId(folder.id);
-                    setCreatingFolder(true);
-                    setNewFolderName('');
-                  }}
-                  title="New subfolder"
-                  className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-muted-fill text-muted hover:text-primary transition"
-                >
-                  <FolderPlus className="w-3 h-3" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRenamingId(folder.id);
-                    setRenameValue(folder.name);
-                  }}
-                  title="Rename folder"
-                  className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-muted-fill text-muted hover:text-primary transition"
-                >
-                  <Pencil className="w-3 h-3" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onDeleteFolder(folder.id)}
-                  title="Delete folder"
-                  className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-muted-fill text-muted hover:text-rose-400 transition"
-                >
-                  <Trash2 className="w-3 h-3" />
-                </button>
+                <div className="hidden group-hover:flex focus-within:flex items-center gap-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCreatingParentId(folder.id);
+                      setCreatingFolder(true);
+                      setNewFolderName('');
+                    }}
+                    title="New subfolder"
+                    className="p-1 rounded hover:bg-muted-fill text-muted hover:text-primary transition"
+                  >
+                    <FolderPlus className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRenamingId(folder.id);
+                      setRenameValue(folder.name);
+                    }}
+                    title="Rename folder"
+                    className="p-1 rounded hover:bg-muted-fill text-muted hover:text-primary transition"
+                  >
+                    <Pencil className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDeleteFolder(folder.id)}
+                    title="Delete folder"
+                    className="p-1 rounded hover:bg-muted-fill text-muted hover:text-rose-400 transition"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                </div>
                 {count > 0 && (
                   <span className="text-[11.5px] text-muted tabular-nums font-medium pl-1">
                     {count}

@@ -461,76 +461,78 @@ export function DriveFolderView({
                       </button>
                     </div>
                   ) : (
-                    <div className="p-3.5 space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
+                    <div className="relative p-3.5 space-y-2.5">
+                      <button
+                        type="button"
+                        onClick={() => onSelectNav(`folder:${folder.id}`)}
+                        className="flex items-center gap-3 min-w-0 w-full text-left"
+                      >
+                        <span
+                          className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-105"
+                          style={{
+                            backgroundColor: `${folder.color}20`,
+                            color: folder.color,
+                            border: `1px solid ${folder.color}38`,
+                          }}
+                        >
+                          <FolderIcon
+                            name={folder.icon}
+                            open={isDragOver}
+                            filled
+                            className="w-5 h-5"
+                          />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div
+                            className="text-[14.5px] font-semibold text-primary truncate"
+                            title={folder.name}
+                          >
+                            {folder.name}
+                          </div>
+                          <div className="text-[12px] text-muted tabular-nums mt-0.5">
+                            {itemCount} {itemCount === 1 ? 'item' : 'items'}
+                            {subCount > 0 ? ` · ${subCount} ${subCount === 1 ? 'folder' : 'folders'}` : ''}
+                          </div>
+                        </div>
+                      </button>
+
+                      {/* Hover actions float cleanly on top so folder titles never truncate at rest */}
+                      <div className="absolute right-2.5 top-2.5 hidden group-hover:flex focus-within:flex items-center gap-0.5 bg-surface/95 backdrop-blur-sm border border-subtle rounded-lg p-0.5 shadow-sm z-10">
                         <button
                           type="button"
-                          onClick={() => onSelectNav(`folder:${folder.id}`)}
-                          className="flex items-center gap-3 min-w-0 flex-1 text-left"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setStylePickerId(isPickingStyle ? null : folder.id);
+                          }}
+                          title="Change icon & color"
+                          className="p-1.5 rounded-md text-muted hover:text-primary hover:bg-muted-fill transition"
                         >
-                          <span
-                            className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-105"
-                            style={{
-                              backgroundColor: `${folder.color}20`,
-                              color: folder.color,
-                              border: `1px solid ${folder.color}38`,
-                            }}
-                          >
-                            <FolderIcon
-                              name={folder.icon}
-                              open={isDragOver}
-                              filled
-                              className="w-5 h-5"
-                            />
-                          </span>
-                          <div className="min-w-0 flex-1">
-                            <div className="text-[14.5px] font-semibold text-primary truncate">
-                              {folder.name}
-                            </div>
-                            <div className="text-[12px] text-muted tabular-nums mt-0.5">
-                              {itemCount} {itemCount === 1 ? 'item' : 'items'}
-                              {subCount > 0 ? ` · ${subCount} ${subCount === 1 ? 'folder' : 'folders'}` : ''}
-                            </div>
-                          </div>
+                          <Palette className="w-3.5 h-3.5" />
                         </button>
-
-                        <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition shrink-0">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setStylePickerId(isPickingStyle ? null : folder.id);
-                            }}
-                            title="Change icon & color"
-                            className="p-1.5 rounded-lg text-muted hover:text-primary hover:bg-muted-fill transition"
-                          >
-                            <Palette className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setStylePickerId(null);
-                              setRenamingId(folder.id);
-                              setRenameVal(folder.name);
-                            }}
-                            title="Rename folder"
-                            className="p-1.5 rounded-lg text-muted hover:text-primary hover:bg-muted-fill transition"
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onDeleteFolder(folder.id);
-                            }}
-                            title="Delete folder"
-                            className="p-1.5 rounded-lg text-muted hover:text-rose-400 hover:bg-muted-fill transition"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setStylePickerId(null);
+                            setRenamingId(folder.id);
+                            setRenameVal(folder.name);
+                          }}
+                          title="Rename folder"
+                          className="p-1.5 rounded-md text-muted hover:text-primary hover:bg-muted-fill transition"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteFolder(folder.id);
+                          }}
+                          title="Delete folder"
+                          className="p-1.5 rounded-md text-muted hover:text-rose-400 hover:bg-muted-fill transition"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       </div>
 
                       {!isPickingStyle && (() => {

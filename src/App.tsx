@@ -9,7 +9,7 @@ import {
   UploadCloud,
   X,
 } from 'lucide-react';
-import { useWorkspace } from './hooks/useWorkspace';
+import { sortFoldersByPriority, useWorkspace } from './hooks/useWorkspace';
 import type { SortBy, TemplateDef, VaultItem } from './types/vault';
 import { exportItemsAsZIP, exportWorkspaceBackupJSON } from './utils/exporters';
 import { InsightsView } from './components/BoardAndInsights';
@@ -222,10 +222,32 @@ export function App() {
   const isHomeFoldersOnlyView =
     prefs.activeNav === 'all' && homeFoldersOnly && !searchQuery.trim();
 
-  const rootFolderCount = useMemo(() => {
+  const sortedRootFolders = useMemo(() => {
     const idSet = new Set(folders.map((f) => f.id));
-    return folders.filter((f) => !f.parentId || !idSet.has(f.parentId)).length;
+    return sortFoldersByPriority(folders.filter((f) => !f.parentId || !idSet.has(f.parentId)));
   }, [folders]);
+
+  const rootFolderCount = sortedRootFolders.length;
+
+  const activeItemsCount = useMemo(
+    () => items.filter((i) => !i.trashed).length,
+    [items]
+  );
+
+  const countItemsInFolderTree = (folderId: string) => {
+    const set = new Set<string>([folderId]);
+    let added = true;
+    while (added) {
+      added = false;
+      for (const f of folders) {
+        if (f.parentId && set.has(f.parentId) && !set.has(f.id)) {
+          set.add(f.id);
+          added = true;
+        }
+      }
+    }
+    return items.filter((i) => !i.trashed && i.folderId && set.has(i.folderId)).length;
+  };
 
   const unfiledItems = useMemo(() => {
     const idSet = new Set(folders.map((f) => f.id));
@@ -281,6 +303,10 @@ export function App() {
       onTogglePin={(id) => {
         const cur = items.find((i) => i.id === id);
         if (cur) updateItem(id, { pinned: !cur.pinned });
+      }}
+      onCopyItem={(it) => {
+        const shortTitle = it.title.length > 34 ? `${it.title.slice(0, 34)}…` : it.title;
+        pushToast(`Copied "${shortTitle}"`, 'success');
       }}
       onDuplicate={duplicateItem}
       onTrash={(id) => trashItems([id])}
@@ -441,6 +467,64 @@ export function App() {
                 onDropItemToFolder={(itemId, folderId) => moveItemsToFolder([itemId], folderId)}
               />
             )}
+
+            {/* Folder Quick-Filter Pills for instant 1-click switching */}
+            {!isHomeFoldersOnlyView &&
+              (prefs.activeNav === 'all' || prefs.activeNav.startsWith('folder:')) &&
+              sortedRootFolders.length > 0 && (
+                <div
+                  className="flex items-center gap-2 overflow-x-auto pb-1 -mb-2"
+                  role="tablist"
+                  aria-label="Filter by folder"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={prefs.activeNav === 'all'}
+                    onClick={() => {
+                      updatePrefs({ activeNav: 'all' });
+                      setSelectedIds([]);
+                    }}
+                    className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12.5px] font-medium border transition ${
+                      prefs.activeNav === 'all'
+                        ? 'bg-[var(--accent-soft)] text-primary border-[var(--accent-border)]'
+                        : 'bg-surface text-secondary border-subtle hover:border-default hover:text-primary'
+                    }`}
+                  >
+                    <span>All</span>
+                    <span className="text-[11px] opacity-75 tabular-nums">{activeItemsCount}</span>
+                  </button>
+
+                  {sortedRootFolders.map((folder) => {
+                    const isSelected = prefs.activeNav === `folder:${folder.id}`;
+                    const count = countItemsInFolderTree(folder.id);
+                    return (
+                      <button
+                        key={folder.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={isSelected}
+                        onClick={() => {
+                          updatePrefs({ activeNav: `folder:${folder.id}` });
+                          setSelectedIds([]);
+                        }}
+                        className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12.5px] font-medium border transition ${
+                          isSelected
+                            ? 'bg-[var(--accent-soft)] text-primary border-[var(--accent-border)]'
+                            : 'bg-surface text-secondary border-subtle hover:border-default hover:text-primary'
+                        }`}
+                      >
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: folder.color }}
+                        />
+                        <span>{folder.name}</span>
+                        <span className="text-[11px] opacity-75 tabular-nums">{count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
 
             {/* Clean Toolbar: Item Count + Select / Sort */}
             {isCollectionView && !isHomeFoldersOnlyView && (
