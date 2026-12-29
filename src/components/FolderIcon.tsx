@@ -11,6 +11,7 @@ import {
   Lightbulb,
   Rocket,
   Star,
+  Video,
   Wallet,
 } from 'lucide-react';
 
@@ -20,14 +21,15 @@ export interface FolderIconOption {
 }
 
 export const FOLDER_ICON_OPTIONS: FolderIconOption[] = [
+  { id: 'video', label: 'Video Prompts' },
+  { id: 'book', label: 'Learning' },
+  { id: 'lightbulb', label: 'AI Prompts' },
   { id: 'folder', label: 'Folder' },
   { id: 'briefcase', label: 'Work' },
   { id: 'file', label: 'Notes' },
   { id: 'check', label: 'Tasks' },
   { id: 'wallet', label: 'Finance' },
   { id: 'code', label: 'Code' },
-  { id: 'book', label: 'Study' },
-  { id: 'lightbulb', label: 'Ideas' },
   { id: 'image', label: 'Media' },
   { id: 'globe', label: 'Links' },
   { id: 'rocket', label: 'Projects' },
@@ -52,6 +54,8 @@ export function FolderIcon({
   }
   const fillProps = filled ? { fill: 'currentColor', fillOpacity: 0.22 } : {};
   switch (name) {
+    case 'video':
+      return <Video className={className} {...fillProps} />;
     case 'briefcase':
       return <Briefcase className={className} {...fillProps} />;
     case 'file':
@@ -71,9 +75,9 @@ export function FolderIcon({
     case 'globe':
       return <Globe className={className} />;
     case 'rocket':
-      return <Rocket className={className} {...fillProps} />;
+      return <Rocket className={className} />;
     case 'star':
-      return <Star className={className} {...fillProps} />;
+      return <Star className={className} />;
     default:
       return <Folder className={className} {...fillProps} />;
   }

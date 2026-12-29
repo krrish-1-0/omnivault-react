@@ -21,7 +21,7 @@ import {
   Vault,
   X,
 } from 'lucide-react';
-import type { SyncStatus } from '../hooks/useWorkspace';
+import { sortFoldersByPriority, type SyncStatus } from '../hooks/useWorkspace';
 import { FolderIcon } from './FolderIcon';
 import type { ActiveNav, VaultFolder, VaultItem } from '../types/vault';
 
@@ -151,7 +151,7 @@ export function Sidebar({
   };
 
   const folderIdSet = new Set(folders.map((f) => f.id));
-  const rootFolders = folders.filter((f) => !f.parentId || !folderIdSet.has(f.parentId));
+  const rootFolders = sortFoldersByPriority(folders.filter((f) => !f.parentId || !folderIdSet.has(f.parentId)));
 
   const renderFolderNode = (folder: VaultFolder, depth = 0): React.ReactNode => {
     const navKey: ActiveNav = `folder:${folder.id}`;

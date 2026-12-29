@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import type { ActiveNav, VaultFolder, VaultItem } from '../types/vault';
+import { sortFoldersByPriority } from '../hooks/useWorkspace';
 import { FOLDER_ICON_OPTIONS, FolderIcon } from './FolderIcon';
 
 const DRIVE_PALETTE = [
@@ -75,9 +76,11 @@ export function DriveFolderView({
   const activeItems = items.filter((i) => !i.trashed);
   const folderIdSet = new Set(folders.map((f) => f.id));
 
-  const currentFolders = activeFolderId
-    ? folders.filter((f) => f.parentId === activeFolderId)
-    : folders.filter((f) => !f.parentId || !folderIdSet.has(f.parentId));
+  const currentFolders = sortFoldersByPriority(
+    activeFolderId
+      ? folders.filter((f) => f.parentId === activeFolderId)
+      : folders.filter((f) => !f.parentId || !folderIdSet.has(f.parentId))
+  );
 
   const breadcrumbs: VaultFolder[] = [];
   if (activeFolderId) {
@@ -226,7 +229,7 @@ export function DriveFolderView({
         </nav>
 
         <div className="flex flex-wrap items-center gap-2 ml-auto">
-          {isHome && unfiledCount > 0 && (
+          {isHome && (
             <button
               type="button"
               onClick={onArrangeUnfiled}
@@ -234,7 +237,7 @@ export function DriveFolderView({
               className="btn-secondary px-3 py-1.5 rounded-xl text-[12.5px] inline-flex items-center gap-1.5 text-primary hover:border-[var(--accent-border)]"
             >
               <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-              <span>Arrange All ({unfiledCount})</span>
+              <span>{unfiledCount > 0 ? `Arrange All (${unfiledCount})` : 'Arrange: Video → Learning → Etc.'}</span>
             </button>
           )}
 

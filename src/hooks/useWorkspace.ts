@@ -27,16 +27,46 @@ export interface ToastMessage {
   tone?: 'info' | 'success' | 'warning' | 'error';
 }
 
+const GENERIC_AUTO_FOLDER_NAMES = new Set([
+  'ai prompts',
+  'notes & prompts',
+  'notes & other',
+]);
+
+export function getFolderSortRank(name: string): number {
+  const n = name.trim().toLowerCase();
+  if (/video|reel|short|youtube|sora|veo|runway|kling|cinema|film|clip|animation/.test(n)) return 0;
+  if (/learn|study|course|tutor|education|exam|book|research|teach/.test(n)) return 1;
+  if (/prompt|ai\b|gpt|gemini|claude/.test(n)) return 2;
+  if (/code|script|dev|api|tech/.test(n)) return 3;
+  if (/link|bookmark|web|url/.test(n)) return 4;
+  if (/sheet|finance|budget|money|csv|data/.test(n)) return 5;
+  if (/task|todo|check|plan|sprint/.test(n)) return 6;
+  if (/media|image|photo|design|file/.test(n)) return 7;
+  if (/note|doc|write|text|general|other/.test(n)) return 8;
+  return 50;
+}
+
+export function sortFoldersByPriority(folders: VaultFolder[]): VaultFolder[] {
+  return [...folders].sort((a, b) => {
+    const ra = getFolderSortRank(a.name);
+    const rb = getFolderSortRank(b.name);
+    if (ra !== rb) return ra - rb;
+    return (a.createdAt || 0) - (b.createdAt || 0);
+  });
+}
+
 function inferFolderIcon(name: string): string {
   const n = name.toLowerCase();
+  if (/video|reel|short|youtube|sora|veo|runway|kling|cinema|film|clip|animation/.test(n)) return 'video';
+  if (/learn|study|book|course|research|tutor|teach|exam/.test(n)) return 'book';
   if (/prompt|ai|gpt|gemini|claude|idea/.test(n)) return 'lightbulb';
   if (/project|launch|app|build/.test(n)) return 'rocket';
   if (/finance|budget|money|expense|sheet|data/.test(n)) return 'wallet';
   if (/task|todo|check|plan|sprint/.test(n)) return 'check';
   if (/code|script|dev|api|tech/.test(n)) return 'code';
   if (/link|web|bookmark|url/.test(n)) return 'globe';
-  if (/media|image|photo|video|design|file/.test(n)) return 'image';
-  if (/study|learn|book|course|research/.test(n)) return 'book';
+  if (/media|image|photo|design|file/.test(n)) return 'image';
   if (/work|job|client|office/.test(n)) return 'briefcase';
   if (/note|doc|write|text/.test(n)) return 'file';
   return 'folder';
@@ -48,6 +78,26 @@ function classifyItemFolder(item: Pick<VaultItem, 'title' | 'content' | 'type' |
   icon: string;
 } {
   const hay = `${item.title} ${item.content} ${(item.tags || []).join(' ')}`.toLowerCase();
+
+  // 1st Priority: Video Prompts
+  if (
+    /\b(video|videos|veo|veo3|sora|runway|kling|pika|luma|cinematic|camera angle|camera movement|drone shot|b-roll|storyboard|reel|reels|youtube|shorts|filmmaking|scene description|motion prompt|text to video|text-to-video|image to video|image-to-video|voiceover|footage|timelapse|tracking shot|slow motion|lighting setup|3d animation|video prompt|video script)\b/.test(
+      hay
+    )
+  ) {
+    return { name: 'Video Prompts', color: '#ec4899', icon: 'video' };
+  }
+
+  // 2nd Priority: Learning Prompts
+  if (
+    /\b(learn|learning|study|studying|explain|teach|tutor|mentor|course|lesson|curriculum|roadmap|syllabus|feynman|eli5|concept|understand|quiz|flashcard|exam|revision|deep dive|breakdown|step by step|step-by-step|summarize|book summary|research prompt|learning prompt|study guide|homework|notes summary)\b/.test(
+      hay
+    )
+  ) {
+    return { name: 'Learning Prompts', color: '#10b981', icon: 'book' };
+  }
+
+  // 3rd Priority: General AI Prompts
   if (
     item.type === 'note' &&
     /\b(prompt|prompts|act as|system prompt|chatgpt|gpt|gemini|claude|midjourney|dall-e|persona|roleplay|generate a|write a prompt|ai assistant)\b/.test(
@@ -56,6 +106,7 @@ function classifyItemFolder(item: Pick<VaultItem, 'title' | 'content' | 'type' |
   ) {
     return { name: 'AI Prompts', color: '#8b5cf6', icon: 'lightbulb' };
   }
+
   if (item.type === 'csv') {
     return { name: 'Spreadsheets', color: '#f59e0b', icon: 'wallet' };
   }
@@ -66,15 +117,18 @@ function classifyItemFolder(item: Pick<VaultItem, 'title' | 'content' | 'type' |
     return { name: 'Links & Bookmarks', color: '#06b6d4', icon: 'globe' };
   }
   if (item.type === 'image' || item.type === 'pdf' || item.type === 'file') {
-    return { name: 'Media & Files', color: '#ec4899', icon: 'image' };
+    return { name: 'Media & Files', color: '#f43f5e', icon: 'image' };
   }
   if (/^\s*-\s*\[[ xX]\]/m.test(item.content || '')) {
-    return { name: 'Tasks & Checklists', color: '#10b981', icon: 'check' };
+    return { name: 'Tasks & Checklists', color: '#14b8a6', icon: 'check' };
   }
-  return { name: 'Notes & Prompts', color: '#3b82f6', icon: 'file' };
+  return { name: 'Notes & Other', color: '#3b82f6', icon: 'file' };
 }
 
-function autoArrangeWorkspaceState(state: WorkspaceState): {
+function autoArrangeWorkspaceState(
+  state: WorkspaceState,
+  options?: { reclassifyGeneric?: boolean }
+): {
   next: WorkspaceState;
   changed: boolean;
   movedCount: number;
@@ -82,15 +136,16 @@ function autoArrangeWorkspaceState(state: WorkspaceState): {
   let changed = false;
   let movedCount = 0;
 
-  const nextFolders: VaultFolder[] = state.folders.map((f) => {
-    if (!f.icon) {
+  let nextFolders: VaultFolder[] = state.folders.map((f) => {
+    const inferred = inferFolderIcon(f.name);
+    if (!f.icon || (f.icon === 'folder' && inferred !== 'folder')) {
       changed = true;
-      return { ...f, icon: inferFolderIcon(f.name) };
+      return { ...f, icon: inferred };
     }
     return f;
   });
 
-  const folderIds = new Set(nextFolders.map((f) => f.id));
+  const folderById = new Map(nextFolders.map((f) => [f.id, f]));
 
   const ensureFolder = (name: string, color: string, icon: string): string => {
     const existing = nextFolders.find(
@@ -106,20 +161,51 @@ function autoArrangeWorkspaceState(state: WorkspaceState): {
       createdAt: Date.now(),
     };
     nextFolders.push(created);
-    folderIds.add(created.id);
+    folderById.set(created.id, created);
     changed = true;
     return created.id;
   };
 
   const nextItems = state.items.map((item) => {
     if (item.trashed) return item;
-    if (item.folderId && folderIds.has(item.folderId)) return item;
+    const currentFolder = item.folderId ? folderById.get(item.folderId) : undefined;
+    const isUnfiled = !currentFolder;
+    const isInGenericAutoFolder =
+      Boolean(options?.reclassifyGeneric) &&
+      Boolean(currentFolder) &&
+      !currentFolder?.parentId &&
+      GENERIC_AUTO_FOLDER_NAMES.has(currentFolder!.name.trim().toLowerCase());
+
+    if (!isUnfiled && !isInGenericAutoFolder) {
+      return item;
+    }
+
     const target = classifyItemFolder(item);
+
+    // When reclassifying from a generic auto-folder, only move if it matches
+    // Video Prompts or Learning Prompts (or if it was unfiled).
+    if (
+      isInGenericAutoFolder &&
+      target.name !== 'Video Prompts' &&
+      target.name !== 'Learning Prompts'
+    ) {
+      return item;
+    }
+
     const targetId = ensureFolder(target.name, target.color, target.icon);
+    if (item.folderId === targetId) return item;
     changed = true;
     movedCount++;
     return { ...item, folderId: targetId };
   });
+
+  // Sort root folders cleanly: Video Prompts -> Learning Prompts -> AI Prompts -> etc.
+  const sortedFolders = sortFoldersByPriority(nextFolders);
+  const orderChanged = sortedFolders.some((f, idx) => nextFolders[idx]?.id !== f.id);
+  if (orderChanged) {
+    nextFolders = sortedFolders;
+    changed = true;
+  }
 
   if (!changed) {
     return { next: state, changed: false, movedCount: 0 };
@@ -209,13 +295,13 @@ export function useWorkspace() {
         }
       }
 
-      const arranged = autoArrangeWorkspaceState(loaded);
+      const arranged = autoArrangeWorkspaceState(loaded, { reclassifyGeneric: true });
       if (arranged.changed) {
         loaded = arranged.next;
         saveWorkspaceState(loaded);
         if (arranged.movedCount > 0) {
           pushToast(
-            `Organized ${arranged.movedCount} ${arranged.movedCount === 1 ? 'item' : 'items'} into folders`,
+            `Organized ${arranged.movedCount} ${arranged.movedCount === 1 ? 'prompt' : 'prompts'} (Video → Learning → Etc.)`,
             'success'
           );
         }
@@ -499,13 +585,13 @@ export function useWorkspace() {
         id: generateId('fld'),
         name: trimmed,
         color: color || FOLDER_COLORS[(state?.folders.length || 0) % FOLDER_COLORS.length],
-        icon: icon || 'folder',
+        icon: icon || inferFolderIcon(trimmed),
         parentId: parentId ?? null,
         createdAt: Date.now(),
       };
       commit((prev) => ({
         ...prev,
-        folders: [...prev.folders, folder],
+        folders: sortFoldersByPriority([...prev.folders, folder]),
       }));
       pushToast(`Created folder "${trimmed}"`, 'success');
       return folder;
@@ -519,7 +605,9 @@ export function useWorkspace() {
       if (!trimmed) return;
       commit((prev) => ({
         ...prev,
-        folders: prev.folders.map((f) => (f.id === folderId ? { ...f, name: trimmed } : f)),
+        folders: sortFoldersByPriority(
+          prev.folders.map((f) => (f.id === folderId ? { ...f, name: trimmed } : f))
+        ),
       }));
       pushToast(`Renamed to "${trimmed}"`, 'info');
     },
@@ -539,14 +627,14 @@ export function useWorkspace() {
   const arrangeUnfiledIntoFolders = useCallback(() => {
     let movedCount = 0;
     commit((prev) => {
-      const res = autoArrangeWorkspaceState(prev);
+      const res = autoArrangeWorkspaceState(prev, { reclassifyGeneric: true });
       movedCount = res.movedCount;
       return res.next;
     });
     pushToast(
       movedCount > 0
-        ? `Arranged ${movedCount} ${movedCount === 1 ? 'item' : 'items'} into folders`
-        : 'All prompts & files are neatly in folders',
+        ? `Arranged ${movedCount} ${movedCount === 1 ? 'item' : 'items'} (Video → Learning → Etc.)`
+        : 'Folders sorted: Video Prompts → Learning Prompts → Etc.',
       'success'
     );
   }, [commit, pushToast]);

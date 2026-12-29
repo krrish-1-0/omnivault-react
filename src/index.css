@@ -497,3 +497,45 @@ p, li { text-wrap: pretty; }
 :where(button, a, input, textarea, [tabindex]):focus-visible { outline: 2px solid var(--accent, #60a5fa); outline-offset: 2px; }
 button, [role="button"] { transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; } }
+
+/* === OmniVault 2026 Deep UI/UX Upgrade === */
+:root {
+  scroll-padding-top: 68px;
+  scroll-padding-bottom: max(48px, env(safe-area-inset-bottom, 16px));
+}
+html, body, #root {
+  min-height: 100dvh;
+  font-feature-settings: "cv01" 1, "ss03" 1;
+}
+/* Tabular numerals for timestamps, word counts, folder counts, and shortcuts */
+time, kbd, code, .font-mono, [data-count] {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+/* Calm reading measure and breathing room */
+.ov-prose {
+  max-width: 68ch;
+  line-height: 1.65;
+}
+button:not(:disabled), a, [role="button"] {
+  touch-action: manipulation;
+}
+/* Safe-area bottom padding for mobile drawers & capture bars */
+.fixed.bottom-0, [class*="bottom-0"] {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
+}
+@media (prefers-reduced-transparency: reduce) {
+  [class*="backdrop-blur"] {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}
+@media (prefers-contrast: more) {
+  .vault-card, button, input, textarea {
+    border-width: 1.5px !important;
+  }
+}
+@media (pointer: coarse) {
+  button:not(.compact-exempt), [role="button"], nav a {
+    min-height: 44px;
+  }
+}
