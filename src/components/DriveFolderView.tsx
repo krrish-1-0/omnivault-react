@@ -120,8 +120,7 @@ export function DriveFolderView({
     const ids = getDescendantIds(folderId);
     return activeItems
       .filter((i) => i.folderId && ids.has(i.folderId))
-      .sort((a, b) => b.updatedAt - a.updatedAt)
-      .slice(0, 2)
+      .sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: 'base' }))
       .map((i) => i.title);
   };
 
@@ -177,7 +176,7 @@ export function DriveFolderView({
                 </span>
               </div>
               <p className="text-[13px] text-secondary mt-1">
-                Clean folder view — click any folder below to open its prompts & files.
+                All prompt titles are listed under their folders. Open a folder to edit or copy its prompts.
               </p>
             </div>
           </div>
@@ -521,7 +520,7 @@ export function DriveFolderView({
                           <div
                             className={`${
                               isHome && homeFoldersOnly ? 'text-[15.5px]' : 'text-[14.5px]'
-                            } font-semibold text-primary truncate`}
+                            } font-semibold text-primary whitespace-normal break-words leading-snug`}
                             title={folder.name}
                           >
                             {folder.name}
@@ -589,18 +588,27 @@ export function DriveFolderView({
                         const previews = getFolderPreviewTitles(folder.id);
                         if (previews.length === 0) return null;
                         return (
-                          <button
-                            type="button"
-                            onClick={() => onSelectNav(`folder:${folder.id}`)}
-                            className="w-full text-left pt-2.5 border-t flex items-center gap-1.5 text-[12px] text-secondary hover:text-primary transition truncate"
-                            style={{ borderColor: `${folder.color}28` }}
+                          <div
+                            className="space-y-1.5 pt-2.5 border-t"
+                            style={{ borderColor: folder.color + '28' }}
+                            aria-label={'Prompts in ' + folder.name}
                           >
-                            <span
-                              className="w-1.5 h-1.5 rounded-full shrink-0"
-                              style={{ backgroundColor: folder.color }}
-                            />
-                            <span className="truncate">{previews.join(' · ')}</span>
-                          </button>
+                            {previews.map((title) => (
+                              <button
+                                key={title}
+                                type="button"
+                                onClick={() => onSelectNav(('folder:' + folder.id) as ActiveNav)}
+                                title={title}
+                                className="w-full min-w-0 flex items-start gap-2 text-left text-[12px] leading-5 text-secondary hover:text-primary transition"
+                              >
+                                <span
+                                  className="w-1.5 h-1.5 mt-[7px] rounded-full shrink-0"
+                                  style={{ backgroundColor: folder.color }}
+                                />
+                                <span className="min-w-0 whitespace-normal break-words">{title}</span>
+                              </button>
+                            ))}
+                          </div>
                         );
                       })()}
 
