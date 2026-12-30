@@ -3,19 +3,28 @@ import {
   Archive,
   BarChart3,
   Check,
+  CheckSquare,
   ChevronDown,
   ChevronRight,
+  Clock,
+  Cloud,
+  CloudOff,
   Download,
+  FileText,
   FolderPlus,
-  HelpCircle,
   HardDrive,
+  HelpCircle,
+  LayoutTemplate,
   Moon,
   MoreHorizontal,
   Pencil,
   Pin,
+  Plus,
+  RefreshCw,
   Share2,
   Star,
   Sun,
+  Table,
   Trash2,
   Upload,
   Vault,
@@ -24,12 +33,16 @@ import {
 import { sortFoldersByPriority, type SyncStatus } from '../hooks/useWorkspace';
 import { FolderIcon } from './FolderIcon';
 import type { ActiveNav, VaultFolder, VaultItem } from '../types/vault';
+import type { CloudSyncSnapshot } from '../utils/storage';
+import { formatFileSize } from '../utils/format';
 
 interface SidebarProps {
   open: boolean;
   collapsed: boolean;
   onClose: () => void;
   syncStatus: SyncStatus;
+  cloudInfo: CloudSyncSnapshot;
+  onSyncNow: () => void;
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
   activeNav: ActiveNav;
@@ -38,8 +51,14 @@ interface SidebarProps {
   folders: VaultFolder[];
   onCreateFolder: (name: string, parentId?: string | null) => void;
   onRenameFolder: (id: string, name: string) => void;
+  onMoveFolder: (folderId: string, targetParentId: string | null) => void;
   onDeleteFolder: (id: string) => void;
-  onDropItemToFolder: (itemId: string, folderId: string) => void;
+  onDropItemToFolder: (itemId: string, folderId: string | null) => void;
+  onNewNote: () => void;
+  onNewChecklist: () => void;
+  onNewCsv: () => void;
+  onOpenTemplates: () => void;
+  onUploadFiles: (files: FileList) => void;
   onExportAllZip: () => void;
   onExportBackupJson: () => void;
   onImportBackupJson: (file: File) => void;
@@ -52,6 +71,8 @@ export function Sidebar({
   collapsed,
   onClose,
   syncStatus,
+  cloudInfo,
+  onSyncNow,
   theme,
   onToggleTheme,
   activeNav,
@@ -60,8 +81,14 @@ export function Sidebar({
   folders,
   onCreateFolder,
   onRenameFolder,
+  onMoveFolder,
   onDeleteFolder,
   onDropItemToFolder,
+  onNewNote,
+  onNewChecklist,
+  onNewCsv,
+  onOpenTemplates,
+  onUploadFiles,
   onExportAllZip,
   onExportBackupJson,
   onImportBackupJson,
@@ -76,17 +103,23 @@ export function Sidebar({
   const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(new Set());
   const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
   const [backupOpen, setBackupOpen] = useState(false);
+  const [newMenuOpen, setNewMenuOpen] = useState(false);
   const backupRef = useRef<HTMLDivElement | null>(null);
+  const newMenuRef = useRef<HTMLDivElement | null>(null);
+  const uploadRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     const onOutside = (e: MouseEvent) => {
       if (backupRef.current && !backupRef.current.contains(e.target as Node)) {
         setBackupOpen(false);
       }
+      if (newMenuRef.current && !newMenuRef.current.contains(e.target as Node)) {
+        setNewMenuOpen(false);
+      }
     };
-    if (backupOpen) document.addEventListener('mousedown', onOutside);
+    if (backupOpen || newMenuOpen) document.addEventListener('mousedown', onOutside);
     return () => document.removeEventListener('mousedown', onOutside);
-  }, [backupOpen]);
+  }, [backupOpen, newMenuOpen]);
 
   const activeItems = items.filter((i) => !i.trashed);
   const starredCount = activeItems.filter((i) => i.starred).length;
@@ -151,13 +184,15 @@ export function Sidebar({
   };
 
   const folderIdSet = new Set(folders.map((f) => f.id));
-  const rootFolders = sortFoldersByPriority(folders.filter((f) => !f.parentId || !folderIdSet.has(f.parentId)));
+  const rootFolders = sortFoldersByPriority(
+    folders.filter((f) => !f.parentId || !folderIdSet.has(f.parentId))
+  );
 
   const renderFolderNode = (folder: VaultFolder, depth = 0): React.ReactNode => {
     const navKey: ActiveNav = `folder:${folder.id}`;
     const isActive = activeNav === navKey;
     const isDragOver = dragOverFolderId === folder.id;
-    const children = folders.filter((f) => f.parentId === folder.id);
+    const children = sortFoldersByPriority(folders.filter((f) => f.parentId === folder.id));
     const hasChildren = children.length > 0;
     const isExpanded = !collapsedFolders.has(folder.id);
     const count = folderTreeCount(folder.id);
@@ -165,6 +200,11 @@ export function Sidebar({
     return (
       <div key={folder.id}>
         <div
+          draggable={renamingId !== folder.id}
+          onDragStart={(e) => {
+            e.dataTransfer.setData('text/omnivault-folder', folder.id);
+            e.dataTransfer.effectAllowed = 'move';
+          }}
           style={{ paddingLeft: `${10 + depth * 14}px` }}
           onDragOver={(e) => {
             e.preventDefault();
@@ -175,7 +215,14 @@ export function Sidebar({
             e.preventDefault();
             setDragOverFolderId(null);
             const itemId = e.dataTransfer.getData('text/omnivault-item');
-            if (itemId) onDropItemToFolder(itemId, folder.id);
+            if (itemId) {
+              onDropItemToFolder(itemId, folder.id);
+              return;
+            }
+            const draggedFolderId = e.dataTransfer.getData('text/omnivault-folder');
+            if (draggedFolderId && draggedFolderId !== folder.id) {
+              onMoveFolder(draggedFolderId, folder.id);
+            }
           }}
           className={`group nav-row flex items-center justify-between pr-2 py-1.5 ${
             isDragOver
@@ -335,7 +382,12 @@ export function Sidebar({
       id: 'all',
       label: 'My Drive',
       icon: <HardDrive className="w-4 h-4 shrink-0 text-indigo-400" />,
-      count: rootFolders.length || undefined,
+      count: activeItems.length || undefined,
+    },
+    {
+      id: 'recent',
+      label: 'Recent',
+      icon: <Clock className="w-4 h-4 shrink-0 text-sky-400" />,
     },
     {
       id: 'pinned',
@@ -362,6 +414,28 @@ export function Sidebar({
     },
   ];
 
+  const syncDotClass =
+    syncStatus === 'saving'
+      ? 'bg-amber-400 animate-sync-pulse'
+      : syncStatus === 'loading'
+        ? 'bg-blue-400 animate-sync-pulse'
+        : syncStatus === 'error'
+          ? 'bg-rose-500'
+          : syncStatus === 'offline'
+            ? 'bg-slate-400'
+            : 'bg-emerald-500';
+
+  const syncLabel =
+    syncStatus === 'saving'
+      ? 'Saving to Cloudflare…'
+      : syncStatus === 'loading'
+        ? 'Syncing Cloudflare…'
+        : syncStatus === 'error'
+          ? 'Cloud sync failed'
+          : syncStatus === 'offline'
+            ? 'Offline (local saved)'
+            : 'Cloudflare synced';
+
   return (
     <>
       {open && (
@@ -372,7 +446,7 @@ export function Sidebar({
       )}
 
       <aside
-        className={`fixed lg:static inset-y-0 left-0 z-40 w-[248px] max-w-[84vw] bg-sidebar border-r border-subtle flex flex-col shrink-0 transition-transform duration-200 ease-out ${
+        className={`fixed lg:static inset-y-0 left-0 z-40 w-[260px] max-w-[85vw] bg-sidebar border-r border-subtle flex flex-col shrink-0 transition-transform duration-200 ease-out ${
           open ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         } ${collapsed ? 'lg:hidden' : ''}`}
       >
@@ -388,25 +462,11 @@ export function Sidebar({
             </span>
             <div className="leading-none min-w-0">
               <div className="text-[14.5px] font-semibold tracking-tight text-primary truncate">
-                OmniVault
+                OmniVault Drive
               </div>
               <div className="flex items-center gap-1.5 mt-1 text-[11px] text-muted">
-                <span
-                  className={`w-1.5 h-1.5 rounded-full ${
-                    syncStatus === 'saving'
-                      ? 'bg-amber-400 animate-sync-pulse'
-                      : syncStatus === 'loading'
-                        ? 'bg-blue-400 animate-sync-pulse'
-                        : 'bg-emerald-500'
-                  }`}
-                />
-                <span>
-                  {syncStatus === 'saving'
-                    ? 'Saving…'
-                    : syncStatus === 'loading'
-                      ? 'Syncing…'
-                      : 'All saved'}
-                </span>
+                <span className={`w-1.5 h-1.5 rounded-full ${syncDotClass}`} />
+                <span className="truncate">{syncLabel}</span>
               </div>
             </div>
           </button>
@@ -421,21 +481,146 @@ export function Sidebar({
           </button>
         </div>
 
-        {/* Scrollable Navigation */}
-        <div className="flex-1 overflow-y-auto px-3 py-4 space-y-6">
-          {/* Library */}
-          <div>
-            <div className="px-2.5 mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">
-              Library
+        {/* Google Drive "+ New" Button */}
+        <div className="px-3 pt-3.5 pb-1 relative" ref={newMenuRef}>
+          <button
+            type="button"
+            onClick={() => setNewMenuOpen((v) => !v)}
+            className="w-full btn-primary py-2.5 px-4 rounded-xl text-[13.5px] font-semibold flex items-center justify-center gap-2 shadow-sm"
+          >
+            <Plus className="w-4 h-4" />
+            <span>New</span>
+          </button>
+
+          {newMenuOpen && (
+            <div className="absolute left-3 right-3 mt-1.5 rounded-xl bg-elevated border border-default shadow-popover p-1.5 z-50 animate-scale-in">
+              <button
+                type="button"
+                onClick={() => {
+                  setCreatingParentId(null);
+                  setCreatingFolder(true);
+                  setNewMenuOpen(false);
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] text-primary hover:bg-muted-fill transition text-left"
+              >
+                <FolderPlus className="w-4 h-4 text-indigo-400" />
+                <span>New Folder</span>
+              </button>
+              <div className="my-1 border-t border-subtle" />
+              <button
+                type="button"
+                onClick={() => {
+                  onNewNote();
+                  setNewMenuOpen(false);
+                  onClose();
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] text-primary hover:bg-muted-fill transition text-left"
+              >
+                <FileText className="w-4 h-4 text-emerald-400" />
+                <span>New Prompt / Note</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onNewChecklist();
+                  setNewMenuOpen(false);
+                  onClose();
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] text-primary hover:bg-muted-fill transition text-left"
+              >
+                <CheckSquare className="w-4 h-4 text-amber-400" />
+                <span>Checklist</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onNewCsv();
+                  setNewMenuOpen(false);
+                  onClose();
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] text-primary hover:bg-muted-fill transition text-left"
+              >
+                <Table className="w-4 h-4 text-cyan-400" />
+                <span>Spreadsheet (CSV)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenTemplates();
+                  setNewMenuOpen(false);
+                  onClose();
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] text-primary hover:bg-muted-fill transition text-left"
+              >
+                <LayoutTemplate className="w-4 h-4 text-violet-400" />
+                <span>From Template…</span>
+              </button>
+              <div className="my-1 border-t border-subtle" />
+              <button
+                type="button"
+                onClick={() => {
+                  uploadRef.current?.click();
+                  setNewMenuOpen(false);
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] text-primary hover:bg-muted-fill transition text-left"
+              >
+                <Upload className="w-4 h-4 text-pink-400" />
+                <span>Upload Files…</span>
+              </button>
             </div>
+          )}
+
+          <input
+            ref={uploadRef}
+            type="file"
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              if (e.target.files?.length) {
+                onUploadFiles(e.target.files);
+                e.target.value = '';
+              }
+            }}
+          />
+        </div>
+
+        {/* Scrollable Navigation */}
+        <div className="flex-1 overflow-y-auto px-3 py-3 space-y-5">
+          {/* Drive Navigation */}
+          <div>
             <nav className="space-y-0.5">
               {primaryNav.map((entry) => (
                 <button
                   key={entry.id}
                   type="button"
                   onClick={() => handleSelect(entry.id)}
+                  onDragOver={
+                    entry.id === 'all'
+                      ? (e) => {
+                          e.preventDefault();
+                          setDragOverFolderId('__root__');
+                        }
+                      : undefined
+                  }
+                  onDragLeave={entry.id === 'all' ? () => setDragOverFolderId(null) : undefined}
+                  onDrop={
+                    entry.id === 'all'
+                      ? (e) => {
+                          e.preventDefault();
+                          setDragOverFolderId(null);
+                          const itemId = e.dataTransfer.getData('text/omnivault-item');
+                          if (itemId) onDropItemToFolder(itemId, null);
+                          const draggedFolderId = e.dataTransfer.getData('text/omnivault-folder');
+                          if (draggedFolderId) onMoveFolder(draggedFolderId, null);
+                        }
+                      : undefined
+                  }
                   className={`nav-row w-full flex items-center justify-between px-2.5 py-2 ${
-                    activeNav === entry.id ? 'is-active' : ''
+                    entry.id === 'all' && dragOverFolderId === '__root__'
+                      ? 'ring-2 ring-[var(--accent)] bg-[var(--accent-soft)]'
+                      : activeNav === entry.id
+                        ? 'is-active'
+                        : ''
                   }`}
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
@@ -456,7 +641,7 @@ export function Sidebar({
           <div>
             <div className="px-2.5 mb-1.5 flex items-center justify-between">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-                Folders
+                My Drive Folders
               </span>
               <button
                 type="button"
@@ -516,7 +701,46 @@ export function Sidebar({
               </div>
             )}
           </div>
+        </div>
 
+        {/* Live Cloudflare Cloud Storage Card */}
+        <div className="px-3 py-2.5 border-t border-subtle bg-surface/40">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              {syncStatus === 'offline' || syncStatus === 'error' ? (
+                <CloudOff className="w-4 h-4 text-rose-400 shrink-0" />
+              ) : (
+                <Cloud className="w-4 h-4 text-emerald-400 shrink-0" />
+              )}
+              <div className="min-w-0 leading-tight">
+                <div className="text-[11.5px] font-semibold text-primary truncate">
+                  {syncLabel}
+                </div>
+                <div className="text-[10.5px] text-muted truncate tabular-nums">
+                  {activeItems.length} files
+                  {cloudInfo.payloadBytes > 0 ? ` · ${formatFileSize(cloudInfo.payloadBytes)}` : ''}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onSyncNow}
+              disabled={syncStatus === 'saving' || syncStatus === 'loading'}
+              title="Force sync with Cloudflare KV now"
+              className="btn-ghost p-1.5 rounded-lg text-muted hover:text-primary disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${
+                  syncStatus === 'saving' || syncStatus === 'loading' ? 'animate-spin' : ''
+                }`}
+              />
+            </button>
+          </div>
+          {cloudInfo.lastError && (
+            <div className="mt-1.5 text-[10.5px] text-rose-400 leading-snug break-words">
+              {cloudInfo.lastError}
+            </div>
+          )}
         </div>
 
         {/* Footer Controls */}
@@ -525,11 +749,11 @@ export function Sidebar({
             <button
               type="button"
               onClick={onOpenSyncModal}
-              title="Cross-device sync & share"
+              title="Cross-device sync link"
               className="btn-ghost px-2 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5"
             >
               <Share2 className="w-3.5 h-3.5" />
-              <span>Sync</span>
+              <span>Share</span>
             </button>
 
             <button
@@ -539,7 +763,7 @@ export function Sidebar({
               className="btn-ghost px-2 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1"
             >
               <MoreHorizontal className="w-3.5 h-3.5" />
-              <span>Data</span>
+              <span>Backup</span>
             </button>
 
             {backupOpen && (
@@ -568,7 +792,7 @@ export function Sidebar({
                 </button>
                 <label className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] text-primary hover:bg-muted-fill transition cursor-pointer">
                   <Upload className="w-4 h-4 text-muted" />
-                  Restore from JSON
+                  Restore / Merge JSON
                   <input
                     type="file"
                     accept=".json,application/json"

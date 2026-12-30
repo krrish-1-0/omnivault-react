@@ -31,6 +31,8 @@ export function App() {
   const {
     state,
     syncStatus,
+    cloudInfo,
+    syncNow,
     toasts,
     pushToast,
     updatePrefs,
@@ -45,6 +47,7 @@ export function App() {
     moveItemsToFolder,
     createFolder,
     renameFolder,
+    moveFolder,
     updateFolderStyle,
     arrangeUnfiledIntoFolders,
     deleteFolder,
@@ -54,7 +57,7 @@ export function App() {
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [homeFoldersOnly, setHomeFoldersOnly] = useState(false);
+  const [homeFoldersOnly, setHomeFoldersOnly] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
@@ -104,6 +107,15 @@ export function App() {
     [items, editingItemId]
   );
 
+  const folderIdSet = useMemo(() => new Set(folders.map((f) => f.id)), [folders]);
+
+  const activeFolderId = prefs.activeNav.startsWith('folder:')
+    ? prefs.activeNav.slice(7)
+    : null;
+
+  const isHomeDriveView =
+    prefs.activeNav === 'all' && homeFoldersOnly && !searchQuery.trim();
+
   const visibleItems = useMemo(() => {
     const nav = prefs.activeNav;
     let list = items.filter((item) => {
@@ -111,6 +123,12 @@ export function App() {
       if (item.trashed) return false;
       if (nav === 'starred' && !item.starred) return false;
       if (nav === 'pinned' && !item.pinned) return false;
+
+      // In Drive View on My Drive root, show only root-level (unfiled) files below Folders, just like Google Drive!
+      if (nav === 'all' && homeFoldersOnly && !searchQuery.trim()) {
+        if (item.folderId && folderIdSet.has(item.folderId)) return false;
+      }
+
       if (nav.startsWith('folder:')) {
         const targetId = nav.slice(7);
         if (searchQuery.trim()) {
@@ -143,12 +161,13 @@ export function App() {
     });
 
     list = [...list].sort((a, b) => {
-      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+      if (nav !== 'recent' && a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+      if (nav === 'recent') return b.updatedAt - a.updatedAt;
       switch (prefs.sortBy) {
         case 'created':
           return b.createdAt - a.createdAt;
         case 'title':
-          return a.title.localeCompare(b.title);
+          return a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: 'base' });
         case 'size':
           return (b.fileSize || b.content.length) - (a.fileSize || a.content.length);
         default:
@@ -157,11 +176,7 @@ export function App() {
     });
 
     return list;
-  }, [items, folders, prefs.activeNav, prefs.sortBy, searchQuery]);
-
-  const activeFolderId = prefs.activeNav.startsWith('folder:')
-    ? prefs.activeNav.slice(7)
-    : null;
+  }, [items, folders, folderIdSet, prefs.activeNav, prefs.sortBy, searchQuery, homeFoldersOnly]);
 
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -176,7 +191,7 @@ export function App() {
 
   const handleNewNote = () => {
     const item = createItem({
-      title: 'Untitled Note',
+      title: 'Untitled Prompt',
       content: '',
       type: 'note',
       folderId: activeFolderId,
@@ -219,42 +234,23 @@ export function App() {
     pushToast(`Created from "${tpl.name}"`, 'success');
   };
 
-  const isHomeFoldersOnlyView =
-    prefs.activeNav === 'all' && homeFoldersOnly && !searchQuery.trim();
-
-  const sortedRootFolders = useMemo(() => {
-    const idSet = new Set(folders.map((f) => f.id));
-    return sortFoldersByPriority(folders.filter((f) => !f.parentId || !idSet.has(f.parentId)));
-  }, [folders]);
-
-  const rootFolderCount = sortedRootFolders.length;
+  const sortedRootFolders = useMemo(
+    () => sortFoldersByPriority(folders.filter((f) => !f.parentId || !folderIdSet.has(f.parentId))),
+    [folders, folderIdSet]
+  );
 
   const activeItemsCount = useMemo(
     () => items.filter((i) => !i.trashed).length,
     [items]
   );
 
-  const countItemsInFolderTree = (folderId: string) => {
-    const set = new Set<string>([folderId]);
-    let added = true;
-    while (added) {
-      added = false;
-      for (const f of folders) {
-        if (f.parentId && set.has(f.parentId) && !set.has(f.id)) {
-          set.add(f.id);
-          added = true;
-        }
-      }
-    }
-    return items.filter((i) => !i.trashed && i.folderId && set.has(i.folderId)).length;
-  };
-
-  const unfiledItems = useMemo(() => {
-    const idSet = new Set(folders.map((f) => f.id));
-    return items
-      .filter((i) => !i.trashed && (!i.folderId || !idSet.has(i.folderId)))
-      .sort((a, b) => b.updatedAt - a.updatedAt);
-  }, [items, folders]);
+  const unfiledItems = useMemo(
+    () =>
+      items
+        .filter((i) => !i.trashed && (!i.folderId || !folderIdSet.has(i.folderId)))
+        .sort((a, b) => b.updatedAt - a.updatedAt),
+    [items, folderIdSet]
+  );
 
   const hasSubfoldersInActiveFolder = useMemo(
     () => (activeFolderId ? folders.some((f) => f.parentId === activeFolderId) : false),
@@ -263,22 +259,31 @@ export function App() {
 
   const viewTitle = (() => {
     const nav = prefs.activeNav;
-    if (nav === 'all') return homeFoldersOnly ? 'My Drive' : 'All Items';
+    if (nav === 'all') return homeFoldersOnly ? 'My Drive' : 'All Files';
+    if (nav === 'recent') return 'Recent';
     if (nav === 'pinned') return 'Pinned';
     if (nav === 'starred') return 'Starred';
     if (nav === 'insights') return 'Insights';
     if (nav === 'trash') return 'Trash';
     if (nav.startsWith('folder:')) {
-      const chain: string[] = []; let cur = folders.find((f) => f.id === nav.slice(7)); let guard = 0; while (cur && guard < 10) { chain.unshift(cur.name); cur = cur.parentId ? folders.find((f) => f.id === cur?.parentId) : undefined; guard++; } return chain.join(' / ') || 'Folder';
+      const chain: string[] = [];
+      let cur = folders.find((f) => f.id === nav.slice(7));
+      let guard = 0;
+      while (cur && guard < 10) {
+        chain.unshift(cur.name);
+        cur = cur.parentId ? folders.find((f) => f.id === cur?.parentId) : undefined;
+        guard++;
+      }
+      return chain.join(' / ') || 'Folder';
     }
-    return 'OmniVault';
+    return 'OmniVault Drive';
   })();
 
   const isCollectionView = prefs.activeNav !== 'insights';
   const isTrashView = prefs.activeNav === 'trash';
 
   const shouldSplitPinned =
-    prefs.activeNav === 'all' &&
+    (prefs.activeNav === 'all' && !homeFoldersOnly) &&
     !searchQuery.trim() &&
     visibleItems.some((i) => i.pinned) &&
     visibleItems.some((i) => !i.pinned);
@@ -325,7 +330,7 @@ export function App() {
   if (!state) {
     return (
       <div className="min-h-[100dvh] bg-app text-muted flex items-center justify-center text-sm">
-        Loading OmniVault…
+        Loading OmniVault Drive from Cloudflare…
       </div>
     );
   }
@@ -361,18 +366,20 @@ export function App() {
             </div>
             <h2 className="text-lg font-semibold text-primary mb-1.5">Drop files to save</h2>
             <p className="text-[13px] text-secondary">
-              Notes, CSVs, PDFs, images, and code are sorted automatically.
+              Files are saved to this folder and synced automatically to Cloudflare.
             </p>
           </div>
         </div>
       )}
 
-      {/* Full-Height Left Sidebar */}
+      {/* Full-Height Google Drive Left Sidebar */}
       <Sidebar
         open={mobileMenuOpen}
         collapsed={sidebarCollapsed}
         onClose={() => setMobileMenuOpen(false)}
         syncStatus={syncStatus}
+        cloudInfo={cloudInfo}
+        onSyncNow={syncNow}
         theme={prefs.theme}
         onToggleTheme={() => updatePrefs({ theme: prefs.theme === 'dark' ? 'light' : 'dark' })}
         activeNav={prefs.activeNav}
@@ -384,12 +391,18 @@ export function App() {
         folders={folders}
         onCreateFolder={(name, parentId) => createFolder(name, undefined, parentId)}
         onRenameFolder={renameFolder}
+        onMoveFolder={moveFolder}
         onDeleteFolder={deleteFolder}
         onDropItemToFolder={(itemId, folderId) => moveItemsToFolder([itemId], folderId)}
+        onNewNote={handleNewNote}
+        onNewChecklist={handleNewChecklist}
+        onNewCsv={handleNewCsv}
+        onOpenTemplates={() => setShowTemplates(true)}
+        onUploadFiles={(files) => importFiles(files, activeFolderId)}
         onExportAllZip={() => {
           const active = items.filter((i) => !i.trashed);
-          exportItemsAsZIP(active, folders, 'OmniVault-Workspace');
-          pushToast(`Exported ${active.length} items as ZIP`, 'success');
+          exportItemsAsZIP(active, folders, 'OmniVault-Drive-Backup');
+          pushToast(`Exported ${active.length} files as ZIP`, 'success');
         }}
         onExportBackupJson={() => {
           exportWorkspaceBackupJSON(state);
@@ -405,8 +418,8 @@ export function App() {
         <HeaderBar
           viewTitle={viewTitle}
           itemCount={
-            isHomeFoldersOnlyView
-              ? rootFolderCount
+            isHomeDriveView
+              ? activeItemsCount
               : isCollectionView
                 ? visibleItems.length
                 : undefined
@@ -416,6 +429,8 @@ export function App() {
           viewMode={prefs.viewMode}
           onViewModeChange={(viewMode) => updatePrefs({ viewMode })}
           showViewToggle={isCollectionView}
+          syncStatus={syncStatus}
+          onSyncNow={syncNow}
           onOpenCommandPalette={() => setShowCommandPalette(true)}
           onNewNote={handleNewNote}
           onNewChecklist={handleNewChecklist}
@@ -430,12 +445,12 @@ export function App() {
 
         <main className="flex-1 overflow-y-auto bg-app-ambient px-4 sm:px-6 lg:px-8 py-5">
           <div className="max-w-[1360px] mx-auto space-y-5 pb-20">
-            {/* Quick Capture (hidden on Home Folders-Only / Trash / Board / Insights) */}
-            {isCollectionView && !isTrashView && !isHomeFoldersOnlyView && (
+            {/* Quick Capture (available in My Drive, folders, recent, starred, pinned) */}
+            {isCollectionView && !isTrashView && (
               <QuickCapture
                 onQuickSave={(text) => {
                   createItem({ content: text, folderId: activeFolderId });
-                  pushToast('Saved to Drive', 'success');
+                  pushToast('Saved & syncing to Cloudflare…', 'success');
                 }}
                 onOpenSketchpad={() => setShowSketchpad(true)}
                 onOpenTemplates={() => setShowTemplates(true)}
@@ -446,7 +461,7 @@ export function App() {
               />
             )}
 
-            {/* Google Drive-style Folder Home & Breadcrumbs */}
+            {/* Google Drive Folder Tree & Breadcrumbs */}
             {(prefs.activeNav === 'all' || prefs.activeNav.startsWith('folder:')) && (
               <DriveFolderView
                 activeNav={prefs.activeNav}
@@ -456,11 +471,15 @@ export function App() {
                 unfiledCount={unfiledItems.length}
                 homeFoldersOnly={homeFoldersOnly}
                 onToggleHomeFoldersOnly={setHomeFoldersOnly}
-                onSelectNav={(nav) => updatePrefs({ activeNav: nav })}
+                onSelectNav={(nav) => {
+                  updatePrefs({ activeNav: nav });
+                  setSelectedIds([]);
+                }}
                 onCreateFolder={(name, color, parentId, icon) =>
                   createFolder(name, color, parentId, icon)
                 }
                 onRenameFolder={renameFolder}
+                onMoveFolder={moveFolder}
                 onUpdateFolderStyle={updateFolderStyle}
                 onArrangeUnfiled={arrangeUnfiledIntoFolders}
                 onDeleteFolder={deleteFolder}
@@ -468,78 +487,22 @@ export function App() {
               />
             )}
 
-            {/* Folder Quick-Filter Pills for instant 1-click switching */}
-            {!isHomeFoldersOnlyView &&
-              (prefs.activeNav === 'all' || prefs.activeNav.startsWith('folder:')) &&
-              sortedRootFolders.length > 0 && (
-                <div
-                  className="flex items-center gap-2 overflow-x-auto pb-1 -mb-2"
-                  role="tablist"
-                  aria-label="Filter by folder"
-                >
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={prefs.activeNav === 'all'}
-                    onClick={() => {
-                      updatePrefs({ activeNav: 'all' });
-                      setSelectedIds([]);
-                    }}
-                    className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12.5px] font-medium border transition ${
-                      prefs.activeNav === 'all'
-                        ? 'bg-[var(--accent-soft)] text-primary border-[var(--accent-border)]'
-                        : 'bg-surface text-secondary border-subtle hover:border-default hover:text-primary'
-                    }`}
-                  >
-                    <span>All</span>
-                    <span className="text-[11px] opacity-75 tabular-nums">{activeItemsCount}</span>
-                  </button>
-
-                  {sortedRootFolders.map((folder) => {
-                    const isSelected = prefs.activeNav === `folder:${folder.id}`;
-                    const count = countItemsInFolderTree(folder.id);
-                    return (
-                      <button
-                        key={folder.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={isSelected}
-                        onClick={() => {
-                          updatePrefs({ activeNav: `folder:${folder.id}` });
-                          setSelectedIds([]);
-                        }}
-                        className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12.5px] font-medium border transition ${
-                          isSelected
-                            ? 'bg-[var(--accent-soft)] text-primary border-[var(--accent-border)]'
-                            : 'bg-surface text-secondary border-subtle hover:border-default hover:text-primary'
-                        }`}
-                      >
-                        <span
-                          className="w-2 h-2 rounded-full shrink-0"
-                          style={{ backgroundColor: folder.color }}
-                        />
-                        <span>{folder.name}</span>
-                        <span className="text-[11px] opacity-75 tabular-nums">{count}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-            {/* Clean Toolbar: Item Count + Select / Sort */}
-            {isCollectionView && !isHomeFoldersOnlyView && (
-              <div className="flex flex-wrap items-center justify-between gap-2.5">
-                <div className="flex items-center gap-1.5 py-0.5 max-w-full">
+            {/* Clean Toolbar: Files Header + Select / Sort */}
+            {isCollectionView && (!isHomeDriveView || visibleItems.length > 0) && (
+              <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+                <div className="flex items-center gap-2 py-0.5 max-w-full">
                   {isTrashView ? (
                     <span className="text-[13px] text-muted">
                       Items in trash can be restored or permanently deleted.
                     </span>
                   ) : (
-                    <span className="text-[13px] text-muted">
+                    <h2 className="text-[11.5px] font-semibold uppercase tracking-wider text-muted">
                       {searchQuery
-                        ? `Filtered by "${searchQuery}"`
-                        : `${visibleItems.length} ${visibleItems.length === 1 ? 'file' : 'files'}`}
-                    </span>
+                        ? `Search Results (${visibleItems.length})`
+                        : isHomeDriveView
+                          ? `Files in My Drive (${visibleItems.length})`
+                          : `Files (${visibleItems.length})`}
+                    </h2>
                   )}
                 </div>
 
@@ -575,25 +538,27 @@ export function App() {
                     </button>
                   )}
 
-                  <select
-                    value={prefs.sortBy}
-                    onChange={(e) => updatePrefs({ sortBy: e.target.value as SortBy })}
-                    aria-label="Sort items"
-                    className="field-input rounded-lg px-2.5 py-1.5 text-[12.5px] text-secondary cursor-pointer"
-                  >
-                    <option value="updated" className="bg-surface text-primary">
-                      Recently edited
-                    </option>
-                    <option value="created" className="bg-surface text-primary">
-                      Newest first
-                    </option>
-                    <option value="title" className="bg-surface text-primary">
-                      Title A–Z
-                    </option>
-                    <option value="size" className="bg-surface text-primary">
-                      Largest size
-                    </option>
-                  </select>
+                  {prefs.activeNav !== 'recent' && (
+                    <select
+                      value={prefs.sortBy}
+                      onChange={(e) => updatePrefs({ sortBy: e.target.value as SortBy })}
+                      aria-label="Sort items"
+                      className="field-input rounded-lg px-2.5 py-1.5 text-[12.5px] text-secondary cursor-pointer"
+                    >
+                      <option value="updated" className="bg-surface text-primary">
+                        Recently edited
+                      </option>
+                      <option value="created" className="bg-surface text-primary">
+                        Newest first
+                      </option>
+                      <option value="title" className="bg-surface text-primary">
+                        Title A–Z
+                      </option>
+                      <option value="size" className="bg-surface text-primary">
+                        Largest size
+                      </option>
+                    </select>
+                  )}
                 </div>
               </div>
             )}
@@ -615,7 +580,7 @@ export function App() {
             )}
 
             {/* View Body */}
-            {isHomeFoldersOnlyView ? null : prefs.activeNav === 'insights' ? (
+            {prefs.activeNav === 'insights' ? (
               <InsightsView
                 items={items}
                 folders={folders}
@@ -631,60 +596,59 @@ export function App() {
                 onOpenSyncModal={() => setShareTargetItem(null)}
               />
             ) : visibleItems.length === 0 ? (
-              hasSubfoldersInActiveFolder && !searchQuery.trim() ? null : (
-              <div className="py-16 px-4 text-center max-w-sm mx-auto space-y-3 animate-fade-up">
-                <div className="w-12 h-12 rounded-2xl bg-muted-fill text-muted flex items-center justify-center mx-auto">
-                  {isTrashView ? (
-                    <Trash2 className="w-5 h-5" />
+              (isHomeDriveView && sortedRootFolders.length > 0) ||
+              (hasSubfoldersInActiveFolder && !searchQuery.trim()) ? null : (
+                <div className="py-16 px-4 text-center max-w-sm mx-auto space-y-3 animate-fade-up">
+                  <div className="w-12 h-12 rounded-2xl bg-muted-fill text-muted flex items-center justify-center mx-auto">
+                    {isTrashView ? (
+                      <Trash2 className="w-5 h-5" />
+                    ) : (
+                      <FolderOpen className="w-5 h-5" />
+                    )}
+                  </div>
+                  <h2 className="text-[16px] font-semibold text-primary">
+                    {searchQuery
+                      ? 'No matching files'
+                      : isTrashView
+                        ? 'Trash is empty'
+                        : 'This folder is empty'}
+                  </h2>
+                  <p className="text-[13px] text-muted leading-relaxed">
+                    {searchQuery
+                      ? 'Try a different search word or clear your active search.'
+                      : isTrashView
+                        ? 'Deleted items appear here so you can restore them anytime.'
+                        : 'Write a quick prompt above, drop any file onto this window, or create a new prompt.'}
+                  </p>
+                  {searchQuery ? (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      className="btn-secondary px-4 py-2 rounded-lg text-[13px] mt-1"
+                    >
+                      Clear search
+                    </button>
                   ) : (
-                    <FolderOpen className="w-5 h-5" />
+                    !isTrashView && (
+                      <div className="flex items-center justify-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={handleNewNote}
+                          className="btn-primary px-3.5 py-2 rounded-lg text-[13px] flex items-center gap-1.5"
+                        >
+                          <FileText className="w-3.5 h-3.5" /> New prompt
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowTemplates(true)}
+                          className="btn-secondary px-3.5 py-2 rounded-lg text-[13px]"
+                        >
+                          Templates
+                        </button>
+                      </div>
+                    )
                   )}
                 </div>
-                <h2 className="text-[16px] font-semibold text-primary">
-                  {searchQuery
-                    ? 'No matching items'
-                    : isTrashView
-                      ? 'Trash is empty'
-                      : 'Nothing here yet'}
-                </h2>
-                <p className="text-[13px] text-muted leading-relaxed">
-                  {searchQuery
-                    ? 'Try a different search word or clear your active filters.'
-                    : isTrashView
-                      ? 'Deleted items will appear here so you can restore them anytime.'
-                      : 'Write a quick note above, drop any file onto this window, or start from a template.'}
-                </p>
-                {searchQuery ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSearchQuery('');
-                                }}
-                    className="btn-secondary px-4 py-2 rounded-lg text-[13px] mt-1"
-                  >
-                    Clear filters
-                  </button>
-                ) : (
-                  !isTrashView && (
-                    <div className="flex items-center justify-center gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={handleNewNote}
-                        className="btn-primary px-3.5 py-2 rounded-lg text-[13px] flex items-center gap-1.5"
-                      >
-                        <FileText className="w-3.5 h-3.5" /> New note
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setShowTemplates(true)}
-                        className="btn-secondary px-3.5 py-2 rounded-lg text-[13px]"
-                      >
-                        Templates
-                      </button>
-                    </div>
-                  )
-                )}
-              </div>
               )
             ) : (
               <div className="space-y-6 animate-fade-up">
@@ -696,9 +660,7 @@ export function App() {
                 )}
 
                 <section className="space-y-2.5">
-                  {shouldSplitPinned && (
-                    <div className="section-label px-0.5">Recent</div>
-                  )}
+                  {shouldSplitPinned && <div className="section-label px-0.5">Recent</div>}
                   <div className={layoutClass}>{otherGroup.map(renderItemCard)}</div>
                 </section>
               </div>
@@ -721,7 +683,7 @@ export function App() {
             onClick={() => {
               const sel = items.filter((i) => selectedIds.includes(i.id));
               exportItemsAsZIP(sel, folders, 'OmniVault-Selection');
-              pushToast(`Exported ${sel.length} items as ZIP`, 'success');
+              pushToast(`Exported ${sel.length} files as ZIP`, 'success');
             }}
             className="btn-ghost px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium flex items-center gap-1.5 whitespace-nowrap"
           >
@@ -743,7 +705,7 @@ export function App() {
                 Move to…
               </option>
               <option value="none" className="bg-surface">
-                Unfiled
+                My Drive (Root)
               </option>
               {folders.map((f) => (
                 <option key={f.id} value={f.id} className="bg-surface">
@@ -832,7 +794,7 @@ export function App() {
               folderId: activeFolderId,
               tags: ['sketch'],
             });
-            pushToast('Sketch saved', 'success');
+            pushToast('Sketch saved & syncing to Cloudflare…', 'success');
           }}
         />
       )}

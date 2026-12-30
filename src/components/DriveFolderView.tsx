@@ -3,6 +3,7 @@ import {
   Check,
   ChevronRight,
   Folder,
+  FolderInput,
   FolderPlus,
   HardDrive,
   LayoutGrid,
@@ -38,10 +39,11 @@ interface DriveFolderViewProps {
   onSelectNav: (nav: ActiveNav) => void;
   onCreateFolder: (name: string, color?: string, parentId?: string | null, icon?: string) => void;
   onRenameFolder: (id: string, name: string) => void;
+  onMoveFolder: (folderId: string, targetParentId: string | null) => void;
   onUpdateFolderStyle: (id: string, patch: { color?: string; icon?: string }) => void;
   onArrangeUnfiled: () => void;
   onDeleteFolder: (id: string) => void;
-  onDropItemToFolder: (itemId: string, folderId: string) => void;
+  onDropItemToFolder: (itemId: string, folderId: string | null) => void;
 }
 
 export function DriveFolderView({
@@ -55,6 +57,7 @@ export function DriveFolderView({
   onSelectNav,
   onCreateFolder,
   onRenameFolder,
+  onMoveFolder,
   onUpdateFolderStyle,
   onArrangeUnfiled,
   onDeleteFolder,
@@ -67,6 +70,7 @@ export function DriveFolderView({
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameVal, setRenameVal] = useState('');
   const [stylePickerId, setStylePickerId] = useState<string | null>(null);
+  const [movePickerId, setMovePickerId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
 
   const isHome = activeNav === 'all';
@@ -121,6 +125,7 @@ export function DriveFolderView({
     return activeItems
       .filter((i) => i.folderId && ids.has(i.folderId))
       .sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: 'base' }))
+      .slice(0, 5)
       .map((i) => i.title);
   };
 
@@ -144,69 +149,40 @@ export function DriveFolderView({
     setRenamingId(null);
   };
 
+  const handleDropOnTarget = (e: React.DragEvent, targetFolderId: string | null) => {
+    e.preventDefault();
+    setDragOverId(null);
+    const draggedItemId = e.dataTransfer.getData('text/omnivault-item');
+    if (draggedItemId) {
+      onDropItemToFolder(draggedItemId, targetFolderId);
+      return;
+    }
+    const draggedFolderId = e.dataTransfer.getData('text/omnivault-folder');
+    if (draggedFolderId && draggedFolderId !== targetFolderId) {
+      onMoveFolder(draggedFolderId, targetFolderId);
+    }
+  };
+
   return (
-    <section className="space-y-5" aria-label="Drive Folders">
-      {/* Vibrant Colorful My Drive Hero Banner (Folders-Only Home Screen) */}
-      {isHome && homeFoldersOnly && (
-        <div
-          className="relative overflow-hidden rounded-2xl border p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4 shadow-lg"
-          style={{
-            borderColor: 'rgba(139, 92, 246, 0.35)',
-            background:
-              'linear-gradient(135deg, rgba(236,72,153,0.18) 0%, rgba(99,102,241,0.20) 48%, rgba(6,182,212,0.18) 100%)',
-          }}
-        >
-          <div className="flex items-center gap-4 min-w-0">
-            <span
-              className="w-12 h-12 rounded-2xl btn-primary flex items-center justify-center shrink-0"
-              style={{ boxShadow: '0 8px 24px -6px rgba(139, 92, 246, 0.65)' }}
-            >
-              <HardDrive className="w-5 h-5" />
-            </span>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-[18px] sm:text-[20px] font-bold tracking-tight text-primary">
-                  My Drive
-                </h2>
-                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-400/30 tabular-nums">
-                  {currentFolders.length} {currentFolders.length === 1 ? 'Folder' : 'Folders'}
-                </span>
-                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-400/30 tabular-nums">
-                  {activeItems.length} {activeItems.length === 1 ? 'Prompt' : 'Prompts & Files'}
-                </span>
-              </div>
-              <p className="text-[13px] text-secondary mt-1">
-                All prompt titles are listed under their folders. Open a folder to edit or copy its prompts.
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              setCreating(true);
-              setNewName('');
-              setNewIcon('folder');
-              setNewColor(DRIVE_PALETTE[folders.length % DRIVE_PALETTE.length].hex);
-            }}
-            className="btn-primary px-4 py-2.5 rounded-xl text-[13px] inline-flex items-center gap-1.5 shrink-0"
-          >
-            <FolderPlus className="w-4 h-4" />
-            <span>New Folder</span>
-          </button>
-        </div>
-      )}
-
-      {/* Google Drive Breadcrumb & Action Bar */}
+    <section className="space-y-4" aria-label="Google Drive Folders">
+      {/* Google Drive Breadcrumb & Action Bar (Each breadcrumb is a drop target!) */}
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-subtle">
         <nav className="flex items-center flex-wrap gap-1 text-[13.5px]" aria-label="Folder path">
           <button
             type="button"
             onClick={() => onSelectNav('all')}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragOverId('__root__');
+            }}
+            onDragLeave={() => setDragOverId(null)}
+            onDrop={(e) => handleDropOnTarget(e, null)}
             className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl font-semibold transition ${
-              isHome
-                ? 'bg-surface text-primary border border-default shadow-sm'
-                : 'text-secondary hover:text-primary hover:bg-muted-fill'
+              dragOverId === '__root__'
+                ? 'ring-2 ring-[var(--accent)] bg-[var(--accent-soft)] text-primary'
+                : isHome
+                  ? 'bg-surface text-primary border border-default shadow-sm'
+                  : 'text-secondary hover:text-primary hover:bg-muted-fill'
             }`}
           >
             <span className="w-5 h-5 rounded-md btn-primary inline-flex items-center justify-center">
@@ -217,19 +193,28 @@ export function DriveFolderView({
 
           {breadcrumbs.map((crumb, idx) => {
             const isLast = idx === breadcrumbs.length - 1;
+            const isCrumbDragOver = dragOverId === `crumb:${crumb.id}`;
             return (
               <div key={crumb.id} className="inline-flex items-center gap-1">
                 <ChevronRight className="w-3.5 h-3.5 text-muted shrink-0" />
                 <button
                   type="button"
                   onClick={() => onSelectNav(`folder:${crumb.id}`)}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl font-medium transition max-w-[200px] ${
-                    isLast
-                      ? 'text-primary border shadow-sm'
-                      : 'text-secondary hover:text-primary hover:bg-muted-fill'
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragOverId(`crumb:${crumb.id}`);
+                  }}
+                  onDragLeave={() => setDragOverId(null)}
+                  onDrop={(e) => handleDropOnTarget(e, crumb.id)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl font-medium transition max-w-[220px] ${
+                    isCrumbDragOver
+                      ? 'ring-2 ring-[var(--accent)] bg-[var(--accent-soft)] text-primary'
+                      : isLast
+                        ? 'text-primary border shadow-sm'
+                        : 'text-secondary hover:text-primary hover:bg-muted-fill'
                   }`}
                   style={
-                    isLast
+                    isLast && !isCrumbDragOver
                       ? {
                           backgroundColor: `${crumb.color}1e`,
                           borderColor: `${crumb.color}55`,
@@ -248,15 +233,15 @@ export function DriveFolderView({
         </nav>
 
         <div className="flex flex-wrap items-center gap-2 ml-auto">
-          {isHome && (
+          {isHome && unfiledCount > 0 && (
             <button
               type="button"
               onClick={onArrangeUnfiled}
-              title="Organize all unfiled notes & files into folders without deleting anything"
+              title="Auto-sort unfiled prompts into folders"
               className="btn-secondary px-3 py-1.5 rounded-xl text-[12.5px] inline-flex items-center gap-1.5 text-primary hover:border-[var(--accent-border)]"
             >
               <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-              <span>{unfiledCount > 0 ? `Arrange All (${unfiledCount})` : 'Arrange: Video → Learning → Etc.'}</span>
+              <span>Organize Unfiled ({unfiledCount})</span>
             </button>
           )}
 
@@ -264,7 +249,7 @@ export function DriveFolderView({
             <div
               className="inline-flex items-center p-0.5 rounded-xl bg-surface border border-subtle text-[12px]"
               role="group"
-              aria-label="Home view mode"
+              aria-label="Drive home view"
             >
               <button
                 type="button"
@@ -276,7 +261,7 @@ export function DriveFolderView({
                 }`}
               >
                 <Folder className="w-3.5 h-3.5" />
-                <span>Folders</span>
+                <span>Drive View</span>
               </button>
               <button
                 type="button"
@@ -309,7 +294,7 @@ export function DriveFolderView({
         </div>
       </div>
 
-      {/* Inline Create Folder Bar with Name, Icon & Color Picker */}
+      {/* Inline Create Folder Bar */}
       {creating && (
         <div className="p-4 rounded-2xl bg-surface border border-[var(--accent-border)] max-w-xl space-y-3.5 shadow-popover animate-scale-in">
           <div className="flex items-center gap-2">
@@ -359,7 +344,6 @@ export function DriveFolderView({
             </button>
           </div>
 
-          {/* Icon Picker */}
           <div className="space-y-1.5">
             <span className="text-[11.5px] font-medium text-muted">Icon</span>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -381,7 +365,6 @@ export function DriveFolderView({
             </div>
           </div>
 
-          {/* Color Picker */}
           <div className="flex items-center gap-2.5">
             <span className="text-[11.5px] font-medium text-muted">Color</span>
             <div className="flex items-center gap-1.5">
@@ -404,20 +387,23 @@ export function DriveFolderView({
         </div>
       )}
 
-      {/* Vibrant Colorful Folder Cards Grid */}
+      {/* Google Drive Folder Grid */}
       {currentFolders.length > 0 ? (
-        <div className="space-y-3">
+        <div className="space-y-2.5">
           <div className="flex items-center justify-between">
             <h2 className="text-[11.5px] font-semibold uppercase tracking-wider text-muted">
               {activeFolderId ? 'Subfolders' : 'Folders'} ({currentFolders.length})
             </h2>
+            <span className="text-[11.5px] text-muted hidden sm:inline">
+              Drag files or folders onto any folder or breadcrumb to move
+            </span>
           </div>
 
           <div
             className={`grid grid-cols-1 sm:grid-cols-2 ${
               isHome && homeFoldersOnly
-                ? 'lg:grid-cols-2 xl:grid-cols-4 gap-4'
-                : 'md:grid-cols-3 lg:grid-cols-4 gap-3.5'
+                ? 'lg:grid-cols-3 xl:grid-cols-4 gap-3.5'
+                : 'md:grid-cols-3 lg:grid-cols-4 gap-3'
             }`}
           >
             {currentFolders.map((folder) => {
@@ -426,34 +412,37 @@ export function DriveFolderView({
               const isDragOver = dragOverId === folder.id;
               const isRenaming = renamingId === folder.id;
               const isPickingStyle = stylePickerId === folder.id;
+              const isMoving = movePickerId === folder.id;
+              const descendants = getDescendantIds(folder.id);
+              const validMoveTargets = folders.filter((f) => !descendants.has(f.id));
+
               const cardStyle: CSSProperties = {
                 ['--folder-color' as string]: folder.color,
                 borderColor: isDragOver ? folder.color : `${folder.color}42`,
                 background: isDragOver
                   ? `linear-gradient(145deg, ${folder.color}32 0%, ${folder.color}16 100%)`
-                  : `linear-gradient(145deg, ${folder.color}22 0%, ${folder.color}0c 52%, var(--bg-surface) 100%)`,
+                  : `linear-gradient(145deg, ${folder.color}1e 0%, ${folder.color}0a 52%, var(--bg-surface) 100%)`,
               };
 
               return (
                 <div
                   key={folder.id}
+                  draggable={!isRenaming}
+                  onDragStart={(e) => {
+                    e.dataTransfer.setData('text/omnivault-folder', folder.id);
+                    e.dataTransfer.effectAllowed = 'move';
+                  }}
                   onDragOver={(e) => {
                     e.preventDefault();
                     setDragOverId(folder.id);
                   }}
                   onDragLeave={() => setDragOverId(null)}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    setDragOverId(null);
-                    const itemId = e.dataTransfer.getData('text/omnivault-item');
-                    if (itemId) onDropItemToFolder(itemId, folder.id);
-                  }}
+                  onDrop={(e) => handleDropOnTarget(e, folder.id)}
                   style={cardStyle}
-                  className={`drive-folder-card group relative rounded-2xl border overflow-hidden ${
+                  className={`drive-folder-card group relative rounded-2xl border overflow-hidden transition ${
                     isDragOver ? 'ring-2 ring-[var(--accent)] scale-[1.01]' : ''
                   }`}
                 >
-                  {/* Vivid Top Gradient Bar */}
                   <div
                     className="h-1 w-full"
                     style={{
@@ -462,7 +451,7 @@ export function DriveFolderView({
                   />
 
                   {isRenaming ? (
-                    <div className="p-4 flex items-center gap-1.5">
+                    <div className="p-3.5 flex items-center gap-1.5">
                       <input
                         autoFocus
                         type="text"
@@ -492,16 +481,14 @@ export function DriveFolderView({
                       </button>
                     </div>
                   ) : (
-                    <div className={`relative ${isHome && homeFoldersOnly ? 'p-4 sm:p-5 space-y-3.5' : 'p-3.5 space-y-2.5'}`}>
+                    <div className="relative p-3.5 space-y-2.5">
                       <button
                         type="button"
                         onClick={() => onSelectNav(`folder:${folder.id}`)}
-                        className="flex items-center gap-3.5 min-w-0 w-full text-left"
+                        className="flex items-center gap-3 min-w-0 w-full text-left"
                       >
                         <span
-                          className={`${
-                            isHome && homeFoldersOnly ? 'w-12 h-12 rounded-2xl' : 'w-11 h-11 rounded-xl'
-                          } flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-108`}
+                          className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105"
                           style={{
                             background: `linear-gradient(135deg, ${folder.color}3d 0%, ${folder.color}1c 100%)`,
                             color: folder.color,
@@ -513,14 +500,12 @@ export function DriveFolderView({
                             name={folder.icon}
                             open={isDragOver}
                             filled
-                            className={isHome && homeFoldersOnly ? 'w-6 h-6' : 'w-5 h-5'}
+                            className="w-5 h-5"
                           />
                         </span>
                         <div className="min-w-0 flex-1">
                           <div
-                            className={`${
-                              isHome && homeFoldersOnly ? 'text-[15.5px]' : 'text-[14.5px]'
-                            } font-semibold text-primary whitespace-normal break-words leading-snug`}
+                            className="text-[14px] font-semibold text-primary whitespace-normal break-words leading-snug"
                             title={folder.name}
                           >
                             {folder.name}
@@ -534,23 +519,36 @@ export function DriveFolderView({
                                 border: `1px solid ${folder.color}40`,
                               }}
                             >
-                              {itemCount} {itemCount === 1 ? 'item' : 'items'}
+                              {itemCount} {itemCount === 1 ? 'file' : 'files'}
                             </span>
                             {subCount > 0 && (
-                              <span className="text-[11.5px] text-muted tabular-nums">
-                                · {subCount} {subCount === 1 ? 'folder' : 'folders'}
+                              <span className="text-[11px] text-muted tabular-nums">
+                                · {subCount} {subCount === 1 ? 'subfolder' : 'subfolders'}
                               </span>
                             )}
                           </div>
                         </div>
                       </button>
 
-                      {/* Hover actions float cleanly on top so folder titles never truncate at rest */}
-                      <div className="absolute right-2.5 top-2.5 hidden group-hover:flex focus-within:flex items-center gap-0.5 bg-surface/95 backdrop-blur-sm border border-subtle rounded-lg p-0.5 shadow-sm z-10">
+                      {/* Floating Hover Actions */}
+                      <div className="absolute right-2 top-2 hidden group-hover:flex focus-within:flex items-center gap-0.5 bg-surface/95 backdrop-blur-sm border border-subtle rounded-lg p-0.5 shadow-sm z-10">
                         <button
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
+                            setStylePickerId(null);
+                            setMovePickerId(isMoving ? null : folder.id);
+                          }}
+                          title="Move folder"
+                          className="p-1.5 rounded-md text-muted hover:text-primary hover:bg-muted-fill transition"
+                        >
+                          <FolderInput className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setMovePickerId(null);
                             setStylePickerId(isPickingStyle ? null : folder.id);
                           }}
                           title="Change icon & color"
@@ -563,6 +561,7 @@ export function DriveFolderView({
                           onClick={(e) => {
                             e.stopPropagation();
                             setStylePickerId(null);
+                            setMovePickerId(null);
                             setRenamingId(folder.id);
                             setRenameVal(folder.name);
                           }}
@@ -584,37 +583,80 @@ export function DriveFolderView({
                         </button>
                       </div>
 
-                      {!isPickingStyle && (() => {
+                      {/* Inline Move Folder Picker */}
+                      {isMoving && (
+                        <div className="pt-2 border-t border-subtle space-y-1.5 animate-fade-up">
+                          <div className="flex items-center justify-between text-[11px] text-muted">
+                            <span>Move folder into:</span>
+                            <button
+                              type="button"
+                              onClick={() => setMovePickerId(null)}
+                              className="hover:text-primary"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                          <select
+                            defaultValue={folder.parentId || '__root__'}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              onMoveFolder(folder.id, val === '__root__' ? null : val);
+                              setMovePickerId(null);
+                            }}
+                            className="field-input w-full rounded-lg px-2 py-1.5 text-xs text-primary"
+                          >
+                            <option value="__root__" className="bg-surface">
+                              My Drive (Root)
+                            </option>
+                            {validMoveTargets.map((target) => (
+                              <option key={target.id} value={target.id} className="bg-surface">
+                                {target.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+
+                      {/* Compact Prompt Preview List in Drive Home View */}
+                      {isHome && homeFoldersOnly && !isPickingStyle && !isMoving && (() => {
                         const previews = getFolderPreviewTitles(folder.id);
                         if (previews.length === 0) return null;
                         return (
                           <div
-                            className="space-y-1.5 pt-2.5 border-t"
-                            style={{ borderColor: folder.color + '28' }}
-                            aria-label={'Prompts in ' + folder.name}
+                            className="space-y-1 pt-2 border-t"
+                            style={{ borderColor: `${folder.color}26` }}
+                            aria-label={`Files in ${folder.name}`}
                           >
-                            {previews.map((title) => (
+                            {previews.map((title, idx) => (
                               <button
-                                key={title}
+                                key={`${folder.id}-${idx}`}
                                 type="button"
-                                onClick={() => onSelectNav(('folder:' + folder.id) as ActiveNav)}
+                                onClick={() => onSelectNav(`folder:${folder.id}`)}
                                 title={title}
-                                className="w-full min-w-0 flex items-start gap-2 text-left text-[12px] leading-5 text-secondary hover:text-primary transition"
+                                className="w-full min-w-0 flex items-center gap-2 text-left text-[11.5px] leading-5 text-secondary hover:text-primary transition"
                               >
                                 <span
-                                  className="w-1.5 h-1.5 mt-[7px] rounded-full shrink-0"
+                                  className="w-1.5 h-1.5 rounded-full shrink-0"
                                   style={{ backgroundColor: folder.color }}
                                 />
-                                <span className="min-w-0 whitespace-normal break-words">{title}</span>
+                                <span className="truncate">{title}</span>
                               </button>
                             ))}
+                            {itemCount > previews.length && (
+                              <button
+                                type="button"
+                                onClick={() => onSelectNav(`folder:${folder.id}`)}
+                                className="text-[11px] font-medium text-accent hover:underline pt-0.5"
+                              >
+                                +{itemCount - previews.length} more…
+                              </button>
+                            )}
                           </div>
                         );
                       })()}
 
                       {isPickingStyle && (
                         <div className="space-y-2.5 pt-2.5 border-t border-subtle animate-fade-up">
-                          {/* Icon swatches */}
                           <div className="flex flex-wrap items-center gap-1">
                             {FOLDER_ICON_OPTIONS.map((opt) => (
                               <button
@@ -635,7 +677,6 @@ export function DriveFolderView({
                               </button>
                             ))}
                           </div>
-                          {/* Color swatches */}
                           <div className="flex items-center justify-between">
                             <div className="flex items-center gap-1.5">
                               {DRIVE_PALETTE.map((swatch) => (
@@ -684,7 +725,7 @@ export function DriveFolderView({
           </div>
           <h3 className="text-[17px] font-semibold text-primary">Your Drive is ready</h3>
           <p className="text-[13.5px] text-muted max-w-md mx-auto">
-            Create folders with custom icons and colors to organize your notes, spreadsheets, files, and projects.
+            Create folders with custom icons and colors to organize your prompts, notes, spreadsheets, and files.
           </p>
           <div className="flex items-center justify-center gap-2.5 pt-1">
             <button

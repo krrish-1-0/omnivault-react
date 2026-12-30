@@ -14,6 +14,7 @@ export type ViewMode = 'grid' | 'list';
 export type SortBy = 'updated' | 'created' | 'title' | 'size';
 export type ActiveNav =
   | 'all'
+  | 'recent'
   | 'starred'
   | 'pinned'
   | 'board'
@@ -58,6 +59,7 @@ export interface VaultFolder {
   icon?: string;
   parentId?: string | null;
   createdAt: number;
+  updatedAt?: number;
 }
 
 export interface WorkspacePreferences {
@@ -72,6 +74,8 @@ export interface WorkspaceState {
   items: VaultItem[];
   folders: VaultFolder[];
   prefs: WorkspacePreferences;
+  deletedItemIds?: Record<string, number>;
+  deletedFolderIds?: Record<string, number>;
   lastSyncedAt: number;
 }
 

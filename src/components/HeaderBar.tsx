@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import {
   CheckSquare,
   ChevronDown,
+  Cloud,
+  CloudOff,
   FileText,
   Grid2x2,
   LayoutTemplate,
@@ -11,12 +13,14 @@ import {
   PanelLeftOpen,
   PenTool,
   Plus,
+  RefreshCw,
   Search,
   Table,
   Upload,
   X,
 } from 'lucide-react';
 import type { ViewMode } from '../types/vault';
+import type { SyncStatus } from '../hooks/useWorkspace';
 
 interface HeaderBarProps {
   viewTitle: string;
@@ -26,6 +30,8 @@ interface HeaderBarProps {
   viewMode: ViewMode;
   onViewModeChange: (mode: ViewMode) => void;
   showViewToggle: boolean;
+  syncStatus: SyncStatus;
+  onSyncNow: () => void;
   onOpenCommandPalette: () => void;
   onNewNote: () => void;
   onNewChecklist: () => void;
@@ -46,6 +52,8 @@ export function HeaderBar({
   viewMode,
   onViewModeChange,
   showViewToggle,
+  syncStatus,
+  onSyncNow,
   onOpenCommandPalette,
   onNewNote,
   onNewChecklist,
@@ -72,7 +80,6 @@ export function HeaderBar({
     return () => document.removeEventListener('mousedown', onOutside);
   }, [menuOpen]);
 
-  // Press '/' anywhere outside inputs to focus search immediately
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -89,6 +96,26 @@ export function HeaderBar({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
+
+  const syncPillTone =
+    syncStatus === 'error'
+      ? 'border-rose-500/40 bg-rose-500/12 text-rose-400'
+      : syncStatus === 'offline'
+        ? 'border-slate-500/35 bg-slate-500/12 text-slate-300'
+        : syncStatus === 'saving' || syncStatus === 'loading'
+          ? 'border-amber-500/35 bg-amber-500/12 text-amber-300'
+          : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400';
+
+  const syncPillText =
+    syncStatus === 'saving'
+      ? 'Saving…'
+      : syncStatus === 'loading'
+        ? 'Syncing…'
+        : syncStatus === 'error'
+          ? 'Retry Sync'
+          : syncStatus === 'offline'
+            ? 'Offline'
+            : 'Saved';
 
   return (
     <header className="sticky top-0 z-20 h-14 px-4 sm:px-6 bg-header backdrop-blur-md border-b border-subtle flex items-center justify-between gap-3 shrink-0">
@@ -136,7 +163,7 @@ export function HeaderBar({
             type="text"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Search prompts, notes, tags… (press /)"
+            placeholder="Search Drive prompts, notes, tags… (press /)"
             className="field-input w-full rounded-lg pl-9 pr-16 py-1.5 text-[13.5px]"
           />
           {searchQuery ? (
@@ -161,8 +188,25 @@ export function HeaderBar({
         </div>
       </div>
 
-      {/* Right: View Switch + Seamless Primary New Menu */}
+      {/* Right: Cloudflare Status Pill + View Switch + New Menu */}
       <div className="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={onSyncNow}
+          disabled={syncStatus === 'saving' || syncStatus === 'loading'}
+          title="Click to sync with Cloudflare KV now"
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[12px] font-medium transition hover:opacity-90 disabled:opacity-70 ${syncPillTone}`}
+        >
+          {syncStatus === 'saving' || syncStatus === 'loading' ? (
+            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+          ) : syncStatus === 'error' || syncStatus === 'offline' ? (
+            <CloudOff className="w-3.5 h-3.5" />
+          ) : (
+            <Cloud className="w-3.5 h-3.5" />
+          )}
+          <span className="hidden sm:inline">{syncPillText}</span>
+        </button>
+
         {showViewToggle && (
           <div className="hidden sm:inline-flex items-center rounded-lg bg-input border border-subtle p-0.5">
             <button
@@ -223,7 +267,7 @@ export function HeaderBar({
                 className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] text-primary hover:bg-muted-fill transition text-left"
               >
                 <FileText className="w-4 h-4 text-muted" />
-                <span>Blank note</span>
+                <span>Blank prompt / note</span>
               </button>
               <button
                 type="button"
