@@ -6,6 +6,7 @@ import {
   MicOff,
   PenTool,
   Search,
+  Sparkles,
   Upload,
   X,
 } from 'lucide-react';
@@ -75,20 +76,20 @@ export function QuickCapture({
     rec.start();
     recognitionRef.current = rec;
     setListening(true);
-    onToast('Listening… speak your note', 'info');
+    onToast('Listening… speak your prompt or note', 'info');
   };
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2.5">
       {/* Mobile Search */}
       <div className="md:hidden relative">
-        <Search className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <Search className="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
         <input
           type="text"
           value={searchQuery}
           onChange={(e) => onSearchChange(e.target.value)}
-          placeholder="Search notes, tables, tags…"
-          className="field-input w-full rounded-xl pl-9 pr-9 py-2.5 text-sm"
+          placeholder="Search Drive prompts, notes, tags…"
+          className="field-input w-full rounded-xl pl-10 pr-9 py-2.5 text-sm"
         />
         {searchQuery && (
           <button
@@ -102,18 +103,22 @@ export function QuickCapture({
         )}
       </div>
 
-      {/* Calm Quick Capture Composer */}
+      {/* Prime Quick Capture Bar */}
       <form
         onSubmit={handleSubmit}
-        className="bg-surface border border-subtle rounded-2xl shadow-sm focus-within:border-[var(--accent-border)] focus-within:shadow-[0_0_0_3px_var(--accent-soft)] transition"
+        className="bg-surface/90 border border-subtle rounded-2xl shadow-sm hover:border-default focus-within:border-[var(--accent-border)] focus-within:shadow-[0_0_0_3px_var(--accent-soft)] transition"
       >
-        <div className="flex items-center gap-2 px-3.5 py-2">
+        <div className="flex items-center gap-2.5 px-3.5 py-2">
+          <span className="w-7 h-7 rounded-lg bg-[var(--accent-soft)] text-accent flex items-center justify-center shrink-0">
+            <Sparkles className="w-3.5 h-3.5" />
+          </span>
+
           <input
             type="text"
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="Quick note, paste a link, or type - [ ] task…"
-            className="flex-1 min-w-0 bg-transparent py-1.5 text-[14.5px] text-primary placeholder:text-muted focus:outline-none"
+            placeholder="Quick capture a prompt, paste a link, or type - [ ] task… (Enter to auto-save)"
+            className="flex-1 min-w-0 bg-transparent py-1.5 text-[14px] text-primary placeholder:text-muted focus:outline-none"
           />
 
           <div className="flex items-center gap-0.5 shrink-0">
@@ -122,7 +127,7 @@ export function QuickCapture({
               onClick={toggleVoice}
               title={listening ? 'Stop dictation' : 'Voice dictation'}
               className={`btn-ghost p-2 rounded-lg ${
-                listening ? 'text-rose-400 bg-rose-500/10' : ''
+                listening ? 'text-rose-400 bg-rose-500/12' : ''
               }`}
             >
               {listening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
@@ -170,7 +175,7 @@ export function QuickCapture({
             <button
               type="submit"
               disabled={!text.trim()}
-              className={`ml-1 h-8 px-3 rounded-lg text-[13px] font-medium flex items-center gap-1 transition ${
+              className={`ml-1 h-8 px-3.5 rounded-xl text-[12.5px] font-semibold flex items-center gap-1 transition ${
                 text.trim()
                   ? 'btn-primary'
                   : 'bg-muted-fill text-muted cursor-not-allowed'
@@ -181,7 +186,6 @@ export function QuickCapture({
             </button>
           </div>
         </div>
-
       </form>
     </div>
   );

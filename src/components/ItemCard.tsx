@@ -1,11 +1,17 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Check,
   CheckSquare,
   ClipboardCopy,
+  Code2,
   ExternalLink,
+  File,
   Files,
+  FileSpreadsheet,
   FileText,
+  FolderInput,
+  Image as ImageIcon,
+  Link2,
   Pin,
   RotateCcw,
   Square,
@@ -34,6 +40,7 @@ interface ItemCardProps {
   onOpen: (item: VaultItem) => void;
   onToggleStar: (id: string) => void;
   onTogglePin: (id: string) => void;
+  onMoveToFolder?: (itemId: string, folderId: string | null) => void;
   onCopyItem?: (item: VaultItem) => void;
   onDuplicate: (id: string) => void;
   onTrash: (id: string) => void;
@@ -43,12 +50,30 @@ interface ItemCardProps {
   onClickTag: (tag: string) => void;
 }
 
+function getTypeIcon(type: VaultItem['type'], className = 'w-3.5 h-3.5') {
+  switch (type) {
+    case 'code':
+      return <Code2 className={className} />;
+    case 'csv':
+      return <FileSpreadsheet className={className} />;
+    case 'link':
+      return <Link2 className={className} />;
+    case 'image':
+      return <ImageIcon className={className} />;
+    case 'pdf':
+    case 'file':
+      return <File className={className} />;
+    default:
+      return <FileText className={className} />;
+  }
+}
+
 function getContentTypeLabel(type: VaultItem['type']): string {
   switch (type) {
     case 'code':
       return 'Code';
     case 'csv':
-      return 'CSV';
+      return 'Sheet';
     case 'link':
       return 'Link';
     case 'image':
@@ -115,6 +140,7 @@ export function ItemCard({
   onOpen,
   onToggleStar,
   onTogglePin,
+  onMoveToFolder,
   onCopyItem,
   onDuplicate,
   onTrash,
@@ -124,6 +150,19 @@ export function ItemCard({
   onClickTag,
 }: ItemCardProps) {
   const [copied, setCopied] = useState(false);
+  const [moveOpen, setMoveOpen] = useState(false);
+  const moveRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!moveOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      if (moveRef.current && !moveRef.current.contains(e.target as Node)) {
+        setMoveOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onOutside);
+    return () => document.removeEventListener('mousedown', onOutside);
+  }, [moveOpen]);
 
   const cat = getCategoryMeta(item.category);
   const folder = folders.find((f) => f.id === item.folderId);
@@ -167,8 +206,61 @@ export function ItemCard({
     e.dataTransfer.effectAllowed = 'move';
   };
 
+  const renderMovePopover = () => {
+    if (!moveOpen || !onMoveToFolder) return null;
+    return (
+      <div
+        className="absolute right-0 bottom-9 w-56 rounded-xl bg-elevated border border-default shadow-popover p-1.5 z-50 animate-scale-in max-h-60 overflow-y-auto"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-muted">
+          Move to Folder
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            onMoveToFolder(item.id, null);
+            setMoveOpen(false);
+          }}
+          className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-[12.5px] transition text-left ${
+            !item.folderId
+              ? 'bg-[var(--accent-soft)] text-primary font-medium'
+              : 'text-secondary hover:bg-muted-fill hover:text-primary'
+          }`}
+        >
+          <span className="truncate">My Drive (Root)</span>
+          {!item.folderId && <Check className="w-3.5 h-3.5 text-accent shrink-0" />}
+        </button>
+        {folders.map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            onClick={() => {
+              onMoveToFolder(item.id, f.id);
+              setMoveOpen(false);
+            }}
+            className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-[12.5px] transition text-left ${
+              item.folderId === f.id
+                ? 'bg-[var(--accent-soft)] text-primary font-medium'
+                : 'text-secondary hover:bg-muted-fill hover:text-primary'
+            }`}
+          >
+            <span className="flex items-center gap-2 min-w-0">
+              <span
+                className="w-2 h-2 rounded-full shrink-0"
+                style={{ backgroundColor: f.color }}
+              />
+              <span className="truncate">{f.name}</span>
+            </span>
+            {item.folderId === f.id && <Check className="w-3.5 h-3.5 text-accent shrink-0" />}
+          </button>
+        ))}
+      </div>
+    );
+  };
+
   /* ------------------------------------------------------------------------
-   * LIST ROW VIEW
+   * GOOGLE DRIVE TABLE ROW (LIST VIEW)
    * ---------------------------------------------------------------------- */
   if (viewMode === 'list') {
     return (
@@ -176,10 +268,9 @@ export function ItemCard({
         draggable={!item.trashed}
         onDragStart={handleDragStart}
         onClick={() => onOpen(item)}
-        className={`group vault-card px-4 py-3 flex items-center gap-3.5 cursor-pointer ${
+        className={`group drive-list-row px-4 py-2.5 flex items-center gap-3 cursor-pointer ${
           selected ? 'is-selected' : ''
         }`}
-        style={{ borderLeft: `3px solid ${badgeColor}` }}
       >
         <button
           type="button"
@@ -190,7 +281,7 @@ export function ItemCard({
           className={`shrink-0 transition ${
             selected || selectionMode
               ? 'opacity-100 text-accent'
-              : 'opacity-40 group-hover:opacity-100 text-muted hover:text-primary'
+              : 'opacity-35 group-hover:opacity-100 text-muted hover:text-primary'
           }`}
           title="Select"
         >
@@ -198,52 +289,62 @@ export function ItemCard({
         </button>
 
         <span
-          className="w-2.5 h-2.5 rounded-full shrink-0"
-          style={{ backgroundColor: badgeColor }}
+          className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
+          style={{
+            backgroundColor: `${badgeColor}1a`,
+            color: badgeColor,
+            border: `1px solid ${badgeColor}35`,
+          }}
           title={badgeLabel}
-        />
+        >
+          {getTypeIcon(item.type, 'w-4 h-4')}
+        </span>
 
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 min-w-0">
             {item.pinned && <Pin className="w-3 h-3 text-accent shrink-0" />}
-            <span className="font-semibold text-[14px] text-primary truncate">{item.title}</span>
-            {folder && (
-              <span
-                className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full shrink-0"
-                style={{
-                  backgroundColor: `${folder.color}20`,
-                  color: folder.color,
-                  border: `1px solid ${folder.color}40`,
-                }}
-              >
-                <span
-                  className="w-1.5 h-1.5 rounded-full"
-                  style={{ backgroundColor: folder.color }}
-                />
-                {folder.name}
-              </span>
-            )}
+            <span className="font-medium text-[13.5px] text-primary truncate">{item.title}</span>
           </div>
-          <p className="text-[12.5px] text-muted truncate mt-0.5">
-            {cleanPreview.replace(/\s+/g, ' ').slice(0, 140) ||
+          <p className="text-[12px] text-muted truncate mt-0.5">
+            {cleanPreview.replace(/\s+/g, ' ').slice(0, 120) ||
               item.fileName ||
               fileSizeLabel ||
               'Stored file'}
           </p>
         </div>
 
-        {lengthBadge && (
-          <span className="hidden md:inline-block text-[11.5px] text-muted tabular-nums shrink-0 w-24 text-right">
-            {lengthBadge}
-          </span>
-        )}
+        <div className="hidden lg:flex items-center w-44 shrink-0">
+          {folder ? (
+            <span
+              className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-0.5 rounded-full truncate max-w-full"
+              style={{
+                backgroundColor: `${folder.color}1c`,
+                color: folder.color,
+                border: `1px solid ${folder.color}38`,
+              }}
+            >
+              <span
+                className="w-1.5 h-1.5 rounded-full shrink-0"
+                style={{ backgroundColor: folder.color }}
+              />
+              <span className="truncate">{folder.name}</span>
+            </span>
+          ) : (
+            <span className="text-[11.5px] text-muted">My Drive</span>
+          )}
+        </div>
 
-        <span className="hidden sm:inline-block text-[12px] text-muted tabular-nums shrink-0 w-20 text-right">
+        <span className="hidden md:inline-block text-[11.5px] text-muted tabular-nums shrink-0 w-20 text-right">
+          {lengthBadge || '—'}
+        </span>
+
+        <span className="hidden sm:inline-block text-[11.5px] text-muted tabular-nums shrink-0 w-20 text-right">
           {formatRelativeTime(item.updatedAt)}
         </span>
 
         <div
-          className="flex items-center gap-0.5 shrink-0"
+          className="flex items-center gap-0.5 shrink-0 relative"
+          ref={moveRef}
           onClick={(e) => e.stopPropagation()}
         >
           {!item.trashed ? (
@@ -252,27 +353,25 @@ export function ItemCard({
                 type="button"
                 onClick={handleCopyPrompt}
                 title="Copy prompt"
-                className={`px-2 py-1 rounded-lg text-[11.5px] font-medium inline-flex items-center gap-1 transition ${
+                className={`px-2.5 py-1 rounded-lg text-[11.5px] font-medium inline-flex items-center gap-1 transition ${
                   copied
-                    ? 'bg-emerald-500/15 text-emerald-400'
-                    : 'text-muted hover:text-primary hover:bg-muted-fill'
+                    ? 'bg-emerald-500/18 text-emerald-400'
+                    : 'text-secondary hover:text-primary hover:bg-muted-fill'
                 }`}
               >
                 {copied ? <Check className="w-3.5 h-3.5" /> : <ClipboardCopy className="w-3.5 h-3.5" />}
                 <span className="hidden sm:inline">{copied ? 'Copied' : 'Copy'}</span>
               </button>
-              <button
-                type="button"
-                onClick={() => onTogglePin(item.id)}
-                title={item.pinned ? 'Unpin' : 'Pin'}
-                className={`p-1.5 rounded-lg hover:bg-muted-fill transition ${
-                  item.pinned
-                    ? 'text-accent'
-                    : 'text-muted opacity-0 group-hover:opacity-100 hover:text-primary'
-                }`}
-              >
-                <Pin className="w-3.5 h-3.5" />
-              </button>
+              {onMoveToFolder && (
+                <button
+                  type="button"
+                  onClick={() => setMoveOpen((v) => !v)}
+                  title="Move to folder"
+                  className="p-1.5 rounded-lg hover:bg-muted-fill text-muted opacity-0 group-hover:opacity-100 hover:text-primary transition"
+                >
+                  <FolderInput className="w-3.5 h-3.5" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => onToggleStar(item.id)}
@@ -293,6 +392,7 @@ export function ItemCard({
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
+              {renderMovePopover()}
             </>
           ) : (
             <>
@@ -320,25 +420,22 @@ export function ItemCard({
   }
 
   /* ------------------------------------------------------------------------
-   * GRID CARD VIEW
+   * PRIME GRID CARD VIEW
    * ---------------------------------------------------------------------- */
   return (
     <article
       draggable={!item.trashed}
       onDragStart={handleDragStart}
       onClick={() => onOpen(item)}
-      className={`group vault-card overflow-hidden flex flex-col cursor-pointer h-full ${
+      className={`group vault-card relative flex flex-col cursor-pointer h-full ${
         selected ? 'is-selected' : ''
       }`}
-      style={{
-        borderColor: selected ? undefined : `${badgeColor}2e`,
-      }}
     >
-      {/* Subtle Colorful Top Accent Line */}
+      {/* Crisp Colored Top Accent */}
       <div
-        className="h-[3px] w-full opacity-85 group-hover:opacity-100 transition-opacity"
+        className="h-[2.5px] w-full rounded-t-[14px] opacity-80 group-hover:opacity-100 transition-opacity"
         style={{
-          background: `linear-gradient(90deg, ${badgeColor}, ${badgeColor}66 70%, transparent)`,
+          background: `linear-gradient(90deg, ${badgeColor}, ${badgeColor}60 65%, transparent)`,
         }}
       />
 
@@ -363,17 +460,14 @@ export function ItemCard({
             </button>
 
             <span
-              className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-0.5 rounded-full truncate max-w-[170px]"
+              className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full truncate max-w-[180px]"
               style={{
-                backgroundColor: `${badgeColor}20`,
+                backgroundColor: `${badgeColor}1a`,
                 color: badgeColor,
-                border: `1px solid ${badgeColor}40`,
+                border: `1px solid ${badgeColor}38`,
               }}
             >
-              <span
-                className="w-1.5 h-1.5 rounded-full shrink-0"
-                style={{ backgroundColor: badgeColor }}
-              />
+              {getTypeIcon(item.type, 'w-3 h-3 shrink-0')}
               <span className="truncate">{badgeLabel}</span>
             </span>
           </div>
@@ -414,7 +508,7 @@ export function ItemCard({
         </div>
 
         {/* Title */}
-        <h3 className="text-[15px] font-semibold text-primary leading-snug line-clamp-2 -mt-0.5">
+        <h3 className="text-[14.5px] font-semibold text-primary leading-snug line-clamp-2 -mt-0.5">
           {item.title}
         </h3>
 
@@ -452,7 +546,7 @@ export function ItemCard({
             </div>
           ) : checklistLines.length > 0 ? (
             <div className="space-y-2" onClick={(e) => e.stopPropagation()}>
-              <div className="space-y-1.5 text-[13px]">
+              <div className="space-y-1.5 text-[12.5px]">
                 {checklistLines.slice(0, 4).map((cl) => (
                   <label
                     key={cl.index}
@@ -476,7 +570,8 @@ export function ItemCard({
                     className="h-full rounded-full transition-all duration-200"
                     style={{
                       width: `${Math.round((completedCount / checklistLines.length) * 100)}%`,
-                      backgroundColor: completedCount === checklistLines.length ? 'var(--success)' : 'var(--accent)',
+                      backgroundColor:
+                        completedCount === checklistLines.length ? 'var(--success)' : 'var(--accent)',
                     }}
                   />
                 </div>
@@ -498,7 +593,7 @@ export function ItemCard({
                 <span className="truncate">{getUrlHostname(firstUrl)}</span>
               </a>
               {cleanPreview && cleanPreview !== firstUrl && (
-                <p className="text-[13px] text-secondary line-clamp-3 leading-relaxed">
+                <p className="text-[12.5px] text-secondary line-clamp-3 leading-relaxed">
                   {cleanPreview}
                 </p>
               )}
@@ -522,7 +617,7 @@ export function ItemCard({
               </div>
             </div>
           ) : (
-            <p className="text-[13px] text-secondary line-clamp-4 whitespace-pre-line leading-relaxed">
+            <p className="text-[12.5px] text-secondary line-clamp-4 whitespace-pre-line leading-relaxed">
               {cleanPreview || 'Empty note — click to start writing'}
             </p>
           )}
@@ -555,16 +650,17 @@ export function ItemCard({
           </div>
         )}
 
-        {/* Quiet Footer with 1-Click Copy & Length */}
+        {/* Quiet Footer with 1-Click Copy & Move */}
         <div
-          className="pt-2.5 border-t border-subtle flex items-center justify-between gap-2 text-[11.5px] text-muted"
+          className="pt-2.5 border-t border-subtle flex items-center justify-between gap-2 text-[11.5px] text-muted relative"
+          ref={moveRef}
           onClick={(e) => e.stopPropagation()}
         >
           <div className="flex items-center gap-1.5 min-w-0 truncate tabular-nums">
             <span>{formatRelativeTime(item.updatedAt)}</span>
             {lengthBadge && (
               <>
-                <span className="opacity-50">·</span>
+                <span className="opacity-40">·</span>
                 <span className="truncate">{lengthBadge}</span>
               </>
             )}
@@ -576,19 +672,29 @@ export function ItemCard({
                   type="button"
                   onClick={handleCopyPrompt}
                   title="Copy prompt text"
-                  className={`px-2 py-1 rounded-md text-[11.5px] font-medium inline-flex items-center gap-1 transition ${
+                  className={`px-2 py-1 rounded-lg text-[11.5px] font-medium inline-flex items-center gap-1 transition ${
                     copied
-                      ? 'bg-emerald-500/15 text-emerald-400'
-                      : 'text-secondary hover:text-primary hover:bg-muted-fill'
+                      ? 'bg-emerald-500/18 text-emerald-400'
+                      : 'bg-muted-fill/70 text-primary hover:bg-[var(--accent-soft)] hover:text-accent'
                   }`}
                 >
                   {copied ? <Check className="w-3 h-3" /> : <ClipboardCopy className="w-3 h-3" />}
                   <span>{copied ? 'Copied' : 'Copy'}</span>
                 </button>
+                {onMoveToFolder && (
+                  <button
+                    type="button"
+                    onClick={() => setMoveOpen((v) => !v)}
+                    title="Move to folder"
+                    className="p-1 rounded-md opacity-0 group-hover:opacity-100 hover:bg-muted-fill hover:text-primary transition"
+                  >
+                    <FolderInput className="w-3.5 h-3.5" />
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => onDuplicate(item.id)}
-                  title="Duplicate item"
+                  title="Duplicate"
                   className="p-1 rounded-md opacity-0 group-hover:opacity-100 hover:bg-muted-fill hover:text-primary transition"
                 >
                   <Files className="w-3.5 h-3.5" />
@@ -601,6 +707,7 @@ export function ItemCard({
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
+                {renderMovePopover()}
               </>
             ) : (
               <>

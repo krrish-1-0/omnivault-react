@@ -309,6 +309,7 @@ export function App() {
         const cur = items.find((i) => i.id === id);
         if (cur) updateItem(id, { pinned: !cur.pinned });
       }}
+      onMoveToFolder={(id, fId) => moveItemsToFolder([id], fId)}
       onCopyItem={(it) => {
         const shortTitle = it.title.length > 34 ? `${it.title.slice(0, 34)}…` : it.title;
         pushToast(`Copied "${shortTitle}"`, 'success');
@@ -655,13 +656,34 @@ export function App() {
                 {shouldSplitPinned && (
                   <section className="space-y-2.5">
                     <div className="section-label px-0.5">Pinned</div>
-                    <div className={layoutClass}>{pinnedGroup.map(renderItemCard)}</div>
+                    {prefs.viewMode === 'list' ? (
+                      <div className="rounded-2xl border border-subtle bg-surface shadow-sm">
+                        {pinnedGroup.map(renderItemCard)}
+                      </div>
+                    ) : (
+                      <div className={layoutClass}>{pinnedGroup.map(renderItemCard)}</div>
+                    )}
                   </section>
                 )}
 
                 <section className="space-y-2.5">
                   {shouldSplitPinned && <div className="section-label px-0.5">Recent</div>}
-                  <div className={layoutClass}>{otherGroup.map(renderItemCard)}</div>
+                  {prefs.viewMode === 'list' ? (
+                    <div className="rounded-2xl border border-subtle bg-surface shadow-sm">
+                      <div className="px-4 py-2 border-b border-subtle bg-muted-fill/40 rounded-t-2xl flex items-center gap-3 text-[11px] font-semibold uppercase tracking-wider text-muted">
+                        <span className="w-4 shrink-0" />
+                        <span className="w-8 shrink-0" />
+                        <span className="flex-1 min-w-0">Name</span>
+                        <span className="hidden lg:inline-block w-44 shrink-0">Folder</span>
+                        <span className="hidden md:inline-block w-20 shrink-0 text-right">Length</span>
+                        <span className="hidden sm:inline-block w-20 shrink-0 text-right">Modified</span>
+                        <span className="w-36 shrink-0 text-right">Actions</span>
+                      </div>
+                      <div>{otherGroup.map(renderItemCard)}</div>
+                    </div>
+                  ) : (
+                    <div className={layoutClass}>{otherGroup.map(renderItemCard)}</div>
+                  )}
                 </section>
               </div>
             )}
