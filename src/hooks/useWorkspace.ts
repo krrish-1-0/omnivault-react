@@ -18,6 +18,7 @@ import {
   forceCloudSyncNow,
   generateId,
   getCloudSyncSnapshot,
+  isCloudSyncBusy,
   loadWorkspaceState,
   mergeWorkspaceStates,
   saveLocalOnly,
@@ -184,7 +185,7 @@ export function useWorkspace() {
   const tabIdRef = useRef(generateId('tab'));
   const channelRef = useRef<BroadcastChannel | null>(null);
   const stateRef = useRef<WorkspaceState | null>(null);
-  const lastPullRef = useRef<number>(0);
+  const pullingRef = useRef(false);
 
   stateRef.current = state;
   const syncStatus: SyncStatus = cloudInfo.status;
@@ -215,11 +216,48 @@ export function useWorkspace() {
     }
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute('content', theme === 'light' ? '#f4f6fd' : '#0a0c15');
+      meta.setAttribute('content', theme === 'light' ? '#f6f8fc' : '#090b10');
     }
   }, [state?.prefs.theme]);
 
-  // Initial load + #share= import + BroadcastChannel listener + focus re-sync
+  // Background pull & merge from Cloudflare (keeps all devices & tabs 100% identical!)
+  const pullFromCloudQuietly = useCallback(async () => {
+    if (pullingRef.current || isCloudSyncBusy()) return;
+    const current = stateRef.current;
+    if (!current) return;
+
+    pullingRef.current = true;
+    try {
+      const cloudRes = await fetchCloudState();
+      if (!cloudRes.found || !cloudRes.state) return;
+      // Re-check busy in case user started typing while fetch was in-flight
+      if (isCloudSyncBusy()) return;
+
+      const latestLocal = stateRef.current || current;
+      const { merged, localHadUniqueData, remoteChangedLocal } = mergeWorkspaceStates(
+        latestLocal,
+        cloudRes.state
+      );
+
+      if (remoteChangedLocal) {
+        await saveLocalOnly(merged);
+        setState(merged);
+        try {
+          channelRef.current?.postMessage({ sender: tabIdRef.current, state: merged });
+        } catch {
+          // ignore
+        }
+      }
+
+      if (localHadUniqueData) {
+        void forceCloudSyncNow(merged);
+      }
+    } finally {
+      pullingRef.current = false;
+    }
+  }, []);
+
+  // Initial load + #share= import + BroadcastChannel + 5-second live DB sync polling
   useEffect(() => {
     let active = true;
 
@@ -253,13 +291,12 @@ export function useWorkspace() {
             items: [imported, ...loaded.items],
             lastSyncedAt: now,
           };
-          void saveWorkspaceState(loaded);
+          void saveWorkspaceState(loaded, { immediate: true });
           window.history.replaceState(null, '', window.location.pathname + window.location.search);
           pushToast(`Imported "${imported.title}"`, 'success');
         }
       }
 
-      lastPullRef.current = Date.now();
       setState(loaded);
     });
 
@@ -273,55 +310,63 @@ export function useWorkspace() {
       };
     }
 
-    // Re-sync from Cloudflare when returning to the tab (throttled to 15s)
-    const onVisibility = async () => {
-      if (document.visibilityState !== 'visible') return;
-      const now = Date.now();
-      if (now - lastPullRef.current < 15_000) return;
-      lastPullRef.current = now;
-      const current = stateRef.current;
-      if (!current) return;
-      const cloudRes = await fetchCloudState();
-      if (!active || !cloudRes.found || !cloudRes.state) return;
-      const { merged, localHadUniqueData } = mergeWorkspaceStates(current, cloudRes.state);
-      await saveLocalOnly(merged);
-      if (active) setState(merged);
-      if (localHadUniqueData) {
-        void forceCloudSyncNow(merged);
+    // Real-time live polling every 5s while tab is visible so changes/deletes mirror everywhere
+    const pollTimer = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void pullFromCloudQuietly();
       }
+    }, 5000);
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void pullFromCloudQuietly();
+      }
+    };
+    const onFocus = () => {
+      void pullFromCloudQuietly();
+    };
+    const onOnline = () => {
+      void pullFromCloudQuietly();
     };
 
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('online', onOnline);
 
     return () => {
       active = false;
+      clearInterval(pollTimer);
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('online', onOnline);
       channelRef.current?.close();
     };
-  }, [pushToast]);
+  }, [pushToast, pullFromCloudQuietly]);
 
-  const commit = useCallback((updater: (prev: WorkspaceState) => WorkspaceState) => {
-    setState((prev) => {
-      const base = prev || createStarterState();
-      const next: WorkspaceState = {
-        ...updater(base),
-        lastSyncedAt: Date.now(),
-      };
-      void saveWorkspaceState(next);
-      try {
-        channelRef.current?.postMessage({ sender: tabIdRef.current, state: next });
-      } catch {
-        // ignore clone errors
-      }
-      return next;
-    });
-  }, []);
+  const commit = useCallback(
+    (updater: (prev: WorkspaceState) => WorkspaceState, options?: { immediate?: boolean }) => {
+      setState((prev) => {
+        const base = prev || createStarterState();
+        const next: WorkspaceState = {
+          ...updater(base),
+          lastSyncedAt: Date.now(),
+        };
+        void saveWorkspaceState(next, { immediate: options?.immediate });
+        try {
+          channelRef.current?.postMessage({ sender: tabIdRef.current, state: next });
+        } catch {
+          // ignore clone errors
+        }
+        return next;
+      });
+    },
+    []
+  );
 
   const syncNow = useCallback(async () => {
     const current = stateRef.current;
     if (!current) return;
 
-    // 1. Pull & non-destructively merge any remote Cloudflare changes first
     const cloudRes = await fetchCloudState();
     let targetState = current;
     if (cloudRes.found && cloudRes.state) {
@@ -331,12 +376,11 @@ export function useWorkspace() {
       setState(merged);
     }
 
-    // 2. Push immediately to Cloudflare KV
     const ok = await forceCloudSyncNow(targetState);
     if (ok) {
-      pushToast('Synced to Cloudflare KV ✓', 'success');
+      pushToast('Synced with Cloudflare DB ✓', 'success');
     } else {
-      pushToast('Cloudflare sync failed — saved locally & will retry', 'error');
+      pushToast('Cloudflare sync failed — saved locally & retrying', 'error');
     }
   }, [pushToast]);
 
@@ -391,10 +435,13 @@ export function useWorkspace() {
         updatedAt: now,
       };
 
-      commit((prev) => ({
-        ...prev,
-        items: [newItem, ...prev.items],
-      }));
+      commit(
+        (prev) => ({
+          ...prev,
+          items: [newItem, ...prev.items],
+        }),
+        { immediate: true }
+      );
       return newItem;
     },
     [commit]
@@ -402,53 +449,65 @@ export function useWorkspace() {
 
   const updateItem = useCallback(
     (id: string, patch: Partial<VaultItem>, snapshotLabel?: string) => {
-      commit((prev) => ({
-        ...prev,
-        items: prev.items.map((item) => {
-          if (item.id !== id) return item;
-          const nextVersions =
-            snapshotLabel !== undefined
-              ? [
-                  {
-                    id: generateId('ver'),
-                    savedAt: Date.now(),
-                    title: item.title,
-                    content: item.content,
-                    label: snapshotLabel,
-                  },
-                  ...item.versions,
-                ].slice(0, 25)
-              : item.versions;
+      // Immediate cloud push for discrete metadata changes (star, pin, folder move, snapshot);
+      // 450ms debounce while typing content/title.
+      const isDiscrete =
+        snapshotLabel !== undefined ||
+        (patch.content === undefined && patch.title === undefined);
 
-          return {
-            ...item,
-            ...patch,
-            versions: nextVersions,
-            updatedAt: Date.now(),
-          };
+      commit(
+        (prev) => ({
+          ...prev,
+          items: prev.items.map((item) => {
+            if (item.id !== id) return item;
+            const nextVersions =
+              snapshotLabel !== undefined
+                ? [
+                    {
+                      id: generateId('ver'),
+                      savedAt: Date.now(),
+                      title: item.title,
+                      content: item.content,
+                      label: snapshotLabel,
+                    },
+                    ...item.versions,
+                  ].slice(0, 25)
+                : item.versions;
+
+            return {
+              ...item,
+              ...patch,
+              versions: nextVersions,
+              updatedAt: Date.now(),
+            };
+          }),
         }),
-      }));
+        { immediate: isDiscrete }
+      );
     },
     [commit]
   );
 
   const toggleChecklistLine = useCallback(
     (itemId: string, lineIndex: number) => {
-      commit((prev) => ({
-        ...prev,
-        items: prev.items.map((item) => {
-          if (item.id !== itemId) return item;
-          const lines = item.content.split(/\r?\n/);
-          const line = lines[lineIndex];
-          if (line === undefined) return item;
-          if (/^(\s*[-*]\s*)\[ \]/.test(line)) {
-            lines[lineIndex] = line.replace(/^(\s*[-*]\s*)\[ \]/, '$1[x]');
-          } else if (/^(\s*[-*]\s*)\[[xX]\]/.test(line)) {
-            lines[lineIndex] = line.replace(/^(\s*[-*]\s*)\[[xX]\]/, '$1[ ]');
-          }
-          return { ...item, content: lines.join('\n'), updatedAt: Date.now() };
+      commit(
+        (prev) => ({
+          ...prev,
+          items: prev.items.map((item) => {
+            if (item.id !== itemId) return item;
+            const lines = item.content.split(/\r?\n/);
+            const line = lines[lineIndex];
+            if (line === undefined) return item;
+            if (/^(\s*[-*]\s*)\[ \]/.test(line)) {
+              lines[lineIndex] = line.replace(/^(\s*[-*]\s*)\[ \]/, '$1[x]');
+            } else if (/^(\s*[-*]\s*)\[[xX]\]/.test(line)) {
+              lines[lineIndex] = line.replace(/^(\s*[-*]\s*)\[[xX]\]/, '$1[ ]');
+            }
+            return { ...item, content: lines.join('\n'), updatedAt: Date.now() };
+          }),
         }),
-      }));
+        { immediate: true }
+      );
     },
     [commit]
   );
@@ -467,10 +526,13 @@ export function useWorkspace() {
         createdAt: now,
         updatedAt: now,
       };
-      commit((prev) => ({
-        ...prev,
-        items: [copy, ...prev.items],
-      }));
+      commit(
+        (prev) => ({
+          ...prev,
+          items: [copy, ...prev.items],
+        }),
+        { immediate: true }
+      );
       pushToast(`Duplicated "${target.title}"`, 'success');
     },
     [commit, pushToast, state?.items]
@@ -480,14 +542,17 @@ export function useWorkspace() {
     (ids: string[]) => {
       const idSet = new Set(ids);
       const now = Date.now();
-      commit((prev) => ({
-        ...prev,
-        items: prev.items.map((item) =>
-          idSet.has(item.id)
-            ? { ...item, trashed: true, trashedAt: now, pinned: false, updatedAt: now }
-            : item
-        ),
-      }));
+      commit(
+        (prev) => ({
+          ...prev,
+          items: prev.items.map((item) =>
+            idSet.has(item.id)
+              ? { ...item, trashed: true, trashedAt: now, pinned: false, updatedAt: now }
+              : item
+          ),
+        }),
+        { immediate: true }
+      );
       pushToast(`Moved ${ids.length} ${ids.length === 1 ? 'item' : 'items'} to Trash`, 'info');
     },
     [commit, pushToast]
@@ -497,14 +562,17 @@ export function useWorkspace() {
     (ids: string[]) => {
       const idSet = new Set(ids);
       const now = Date.now();
-      commit((prev) => ({
-        ...prev,
-        items: prev.items.map((item) =>
-          idSet.has(item.id)
-            ? { ...item, trashed: false, trashedAt: undefined, updatedAt: now }
-            : item
-        ),
-      }));
+      commit(
+        (prev) => ({
+          ...prev,
+          items: prev.items.map((item) =>
+            idSet.has(item.id)
+              ? { ...item, trashed: false, trashedAt: undefined, updatedAt: now }
+              : item
+          ),
+        }),
+        { immediate: true }
+      );
       pushToast(`Restored ${ids.length} ${ids.length === 1 ? 'item' : 'items'}`, 'success');
     },
     [commit, pushToast]
@@ -514,46 +582,55 @@ export function useWorkspace() {
     (ids: string[]) => {
       const idSet = new Set(ids);
       const now = Date.now();
-      commit((prev) => {
-        const nextDeleted = { ...(prev.deletedItemIds || {}) };
-        for (const id of ids) nextDeleted[id] = now;
-        return {
-          ...prev,
-          items: prev.items.filter((item) => !idSet.has(item.id)),
-          deletedItemIds: nextDeleted,
-        };
-      });
-      pushToast(`Deleted ${ids.length} ${ids.length === 1 ? 'item' : 'items'} permanently`, 'warning');
+      commit(
+        (prev) => {
+          const nextDeleted = { ...(prev.deletedItemIds || {}) };
+          for (const id of ids) nextDeleted[id] = now;
+          return {
+            ...prev,
+            items: prev.items.filter((item) => !idSet.has(item.id)),
+            deletedItemIds: nextDeleted,
+          };
+        },
+        { immediate: true }
+      );
+      pushToast(`Deleted ${ids.length} ${ids.length === 1 ? 'item' : 'items'} everywhere`, 'warning');
     },
     [commit, pushToast]
   );
 
   const emptyTrash = useCallback(() => {
     const now = Date.now();
-    commit((prev) => {
-      const nextDeleted = { ...(prev.deletedItemIds || {}) };
-      for (const item of prev.items) {
-        if (item.trashed) nextDeleted[item.id] = now;
-      }
-      return {
-        ...prev,
-        items: prev.items.filter((item) => !item.trashed),
-        deletedItemIds: nextDeleted,
-      };
-    });
-    pushToast('Trash emptied', 'info');
+    commit(
+      (prev) => {
+        const nextDeleted = { ...(prev.deletedItemIds || {}) };
+        for (const item of prev.items) {
+          if (item.trashed) nextDeleted[item.id] = now;
+        }
+        return {
+          ...prev,
+          items: prev.items.filter((item) => !item.trashed),
+          deletedItemIds: nextDeleted,
+        };
+      },
+      { immediate: true }
+    );
+    pushToast('Trash emptied everywhere', 'info');
   }, [commit, pushToast]);
 
   const moveItemsToFolder = useCallback(
     (ids: string[], folderId: string | null) => {
       const idSet = new Set(ids);
       const now = Date.now();
-      commit((prev) => ({
-        ...prev,
-        items: prev.items.map((item) =>
-          idSet.has(item.id) ? { ...item, folderId, updatedAt: now } : item
-        ),
-      }));
+      commit(
+        (prev) => ({
+          ...prev,
+          items: prev.items.map((item) =>
+            idSet.has(item.id) ? { ...item, folderId, updatedAt: now } : item
+          ),
+        }),
+        { immediate: true }
+      );
       const folderName = folderId
         ? state?.folders.find((f) => f.id === folderId)?.name || 'Folder'
         : 'My Drive';
@@ -575,10 +652,13 @@ export function useWorkspace() {
         createdAt: now,
         updatedAt: now,
       };
-      commit((prev) => ({
-        ...prev,
-        folders: sortFoldersByPriority([...prev.folders, folder]),
-      }));
+      commit(
+        (prev) => ({
+          ...prev,
+          folders: sortFoldersByPriority([...prev.folders, folder]),
+        }),
+        { immediate: true }
+      );
       pushToast(`Created folder "${trimmed}"`, 'success');
       return folder;
     },
@@ -590,14 +670,17 @@ export function useWorkspace() {
       const trimmed = name.trim();
       if (!trimmed) return;
       const now = Date.now();
-      commit((prev) => ({
-        ...prev,
-        folders: sortFoldersByPriority(
-          prev.folders.map((f) =>
-            f.id === folderId ? { ...f, name: trimmed, updatedAt: now } : f
-          )
-        ),
-      }));
+      commit(
+        (prev) => ({
+          ...prev,
+          folders: sortFoldersByPriority(
+            prev.folders.map((f) =>
+              f.id === folderId ? { ...f, name: trimmed, updatedAt: now } : f
+            )
+          ),
+        }),
+        { immediate: true }
+      );
       pushToast(`Renamed to "${trimmed}"`, 'info');
     },
     [commit, pushToast]
@@ -607,7 +690,6 @@ export function useWorkspace() {
     (folderId: string, targetParentId: string | null) => {
       if (folderId === targetParentId) return;
       const currentFolders = stateRef.current?.folders || [];
-      // Prevent circular nesting (moving a folder into its own descendant)
       if (targetParentId) {
         let cur: string | null | undefined = targetParentId;
         let guard = 0;
@@ -621,12 +703,15 @@ export function useWorkspace() {
         }
       }
       const now = Date.now();
-      commit((prev) => ({
-        ...prev,
-        folders: prev.folders.map((f) =>
-          f.id === folderId ? { ...f, parentId: targetParentId, updatedAt: now } : f
-        ),
-      }));
+      commit(
+        (prev) => ({
+          ...prev,
+          folders: prev.folders.map((f) =>
+            f.id === folderId ? { ...f, parentId: targetParentId, updatedAt: now } : f
+          ),
+        }),
+        { immediate: true }
+      );
       const targetName = targetParentId
         ? currentFolders.find((f) => f.id === targetParentId)?.name || 'Folder'
         : 'My Drive';
@@ -638,23 +723,29 @@ export function useWorkspace() {
   const updateFolderStyle = useCallback(
     (folderId: string, patch: { color?: string; icon?: string }) => {
       const now = Date.now();
-      commit((prev) => ({
-        ...prev,
-        folders: prev.folders.map((f) =>
-          f.id === folderId ? { ...f, ...patch, updatedAt: now } : f
-        ),
-      }));
+      commit(
+        (prev) => ({
+          ...prev,
+          folders: prev.folders.map((f) =>
+            f.id === folderId ? { ...f, ...patch, updatedAt: now } : f
+          ),
+        }),
+        { immediate: true }
+      );
     },
     [commit]
   );
 
   const arrangeUnfiledIntoFolders = useCallback(() => {
     let movedCount = 0;
-    commit((prev) => {
-      const res = autoArrangeUnfiledOnly(prev);
-      movedCount = res.movedCount;
-      return res.next;
-    });
+    commit(
+      (prev) => {
+        const res = autoArrangeUnfiledOnly(prev);
+        movedCount = res.movedCount;
+        return res.next;
+      },
+      { immediate: true }
+    );
     pushToast(
       movedCount > 0
         ? `Organized ${movedCount} unfiled ${movedCount === 1 ? 'item' : 'items'} into folders`
@@ -666,31 +757,34 @@ export function useWorkspace() {
   const deleteFolder = useCallback(
     (folderId: string) => {
       const now = Date.now();
-      commit((prev) => {
-        const target = prev.folders.find((f) => f.id === folderId);
-        const fallbackParent = target?.parentId ?? null;
-        const nextNav: ActiveNav =
-          prev.prefs.activeNav === `folder:${folderId}`
-            ? fallbackParent
-              ? `folder:${fallbackParent}`
-              : 'all'
-            : prev.prefs.activeNav;
-        const nextDeletedFolders = { ...(prev.deletedFolderIds || {}), [folderId]: now };
-        return {
-          ...prev,
-          folders: prev.folders
-            .filter((f) => f.id !== folderId)
-            .map((f) =>
-              f.parentId === folderId ? { ...f, parentId: fallbackParent, updatedAt: now } : f
+      commit(
+        (prev) => {
+          const target = prev.folders.find((f) => f.id === folderId);
+          const fallbackParent = target?.parentId ?? null;
+          const nextNav: ActiveNav =
+            prev.prefs.activeNav === `folder:${folderId}`
+              ? fallbackParent
+                ? `folder:${fallbackParent}`
+                : 'all'
+              : prev.prefs.activeNav;
+          const nextDeletedFolders = { ...(prev.deletedFolderIds || {}), [folderId]: now };
+          return {
+            ...prev,
+            folders: prev.folders
+              .filter((f) => f.id !== folderId)
+              .map((f) =>
+                f.parentId === folderId ? { ...f, parentId: fallbackParent, updatedAt: now } : f
+              ),
+            items: prev.items.map((item) =>
+              item.folderId === folderId ? { ...item, folderId: fallbackParent, updatedAt: now } : item
             ),
-          items: prev.items.map((item) =>
-            item.folderId === folderId ? { ...item, folderId: fallbackParent, updatedAt: now } : item
-          ),
-          deletedFolderIds: nextDeletedFolders,
-          prefs: { ...prev.prefs, activeNav: nextNav },
-        };
-      });
-      pushToast('Folder removed (files moved to parent)', 'info');
+            deletedFolderIds: nextDeletedFolders,
+            prefs: { ...prev.prefs, activeNav: nextNav },
+          };
+        },
+        { immediate: true }
+      );
+      pushToast('Folder deleted everywhere (files moved to parent)', 'info');
     },
     [commit, pushToast]
   );
@@ -750,12 +844,14 @@ export function useWorkspace() {
           pushToast('Invalid backup JSON file', 'error');
           return;
         }
-        // Non-destructive merge on restore so existing prompts are never wiped!
-        commit((prev) => {
-          const { merged } = mergeWorkspaceStates(prev, importedState);
-          return merged;
-        });
-        pushToast(`Merged & restored ${importedState.items.length} items safely`, 'success');
+        commit(
+          (prev) => {
+            const { merged } = mergeWorkspaceStates(prev, importedState);
+            return merged;
+          },
+          { immediate: true }
+        );
+        pushToast(`Merged & synced ${importedState.items.length} items`, 'success');
       } catch {
         pushToast('Could not read backup JSON', 'error');
       }

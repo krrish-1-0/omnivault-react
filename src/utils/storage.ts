@@ -50,6 +50,10 @@ export function getCloudSyncSnapshot(): CloudSyncSnapshot {
   return syncInfo;
 }
 
+export function isCloudSyncBusy(): boolean {
+  return pushInFlight || pendingCloudState !== null || cloudPushTimer !== null;
+}
+
 export function subscribeCloudSync(listener: SyncListener): () => void {
   listeners.add(listener);
   listener(syncInfo);
@@ -90,7 +94,9 @@ export async function fetchCloudState(): Promise<CloudFetchResult> {
   try {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 12000);
-    const res = await fetch(`${CLOUD_SYNC_URL}?vault=${encodeURIComponent(getVaultKey())}`, {
+    // Cache-bust query param ensures edge & browser always return the freshest DB copy
+    const url = `${CLOUD_SYNC_URL}?vault=${encodeURIComponent(getVaultKey())}&_t=${Date.now()}`;
+    const res = await fetch(url, {
       method: 'GET',
       cache: 'no-store',
       signal: controller.signal,
@@ -121,8 +127,7 @@ export async function fetchCloudState(): Promise<CloudFetchResult> {
 
 /**
  * Push full workspace state to Cloudflare Workers KV.
- * IMPORTANT: Do NOT set `keepalive: true` for payloads > 60 KB because browsers
- * enforce a strict 64 KiB limit on keepalive fetch bodies and silently reject them!
+ * Never sets `keepalive: true` for payloads >= 60 KB (browsers enforce a strict 64 KiB cap).
  */
 export async function pushStateToCloud(
   state: WorkspaceState,
@@ -196,7 +201,7 @@ export async function pushStateToCloud(
 
 function scheduleRetry(): void {
   if (retryTimer || !pendingCloudState) return;
-  const delays = [2000, 5000, 12000, 25000];
+  const delays = [1500, 4000, 10000, 20000];
   const delay = delays[Math.min(retryAttempt, delays.length - 1)];
   retryAttempt += 1;
   retryTimer = setTimeout(() => {
@@ -226,7 +231,6 @@ export async function flushCloudPush(options?: {
   pushInFlight = false;
 
   if (!result.ok) {
-    // Re-queue if no newer state arrived while we were pushing
     if (!pendingCloudState) {
       pendingCloudState = payload;
     }
@@ -234,7 +238,6 @@ export async function flushCloudPush(options?: {
     return false;
   }
 
-  // If newer edits arrived while this push was in-flight, immediately push them too
   if (pendingCloudState) {
     return flushCloudPush();
   }
@@ -242,7 +245,7 @@ export async function flushCloudPush(options?: {
   return true;
 }
 
-function scheduleCloudPush(state: WorkspaceState): void {
+function scheduleCloudPush(state: WorkspaceState, immediate = false): void {
   pendingCloudState = state;
   const bytes = new TextEncoder().encode(JSON.stringify(state)).length;
   emitSyncInfo({
@@ -251,11 +254,20 @@ function scheduleCloudPush(state: WorkspaceState): void {
     pendingChanges: true,
   });
 
-  if (cloudPushTimer) clearTimeout(cloudPushTimer);
+  if (cloudPushTimer) {
+    clearTimeout(cloudPushTimer);
+    cloudPushTimer = null;
+  }
+
+  if (immediate) {
+    void flushCloudPush();
+    return;
+  }
+
   cloudPushTimer = setTimeout(() => {
     cloudPushTimer = null;
     void flushCloudPush();
-  }, 600);
+  }, 450);
 }
 
 export async function forceCloudSyncNow(state: WorkspaceState): Promise<boolean> {
@@ -296,7 +308,6 @@ if (typeof window !== 'undefined') {
         cloudPushTimer = null;
       }
       void flushCloudPush({ allowKeepaliveIfSmall: true });
-      // Warn user if a large cloud sync is still in progress so they don't lose cloud save
       e.preventDefault();
       e.returnValue = '';
     }
@@ -313,15 +324,15 @@ export function createStarterState(): WorkspaceState {
   const folderFinanceId = generateId('fld');
 
   const folders: VaultFolder[] = [
-    { id: folderWorkId, name: 'Projects', color: '#4c8dff', icon: 'rocket', parentId: null, createdAt: now },
-    { id: folderFinanceId, name: 'Finance', color: '#10b981', icon: 'wallet', parentId: null, createdAt: now },
+    { id: folderWorkId, name: 'Projects', color: '#4c8dff', icon: 'rocket', parentId: null, createdAt: now, updatedAt: now },
+    { id: folderFinanceId, name: 'Finance', color: '#10b981', icon: 'wallet', parentId: null, createdAt: now, updatedAt: now },
   ];
 
   const items: VaultItem[] = [
     {
       id: generateId('item'),
       title: 'Welcome to OmniVault',
-      content: `# Welcome to OmniVault\n\nEverything you write, paste, sketch, or upload **saves automatically** on this device and syncs live to Cloudflare.\n\n## Quick tips\n- [x] Instant IndexedDB + Cloudflare KV auto-save\n- [x] Google Drive folder & subfolder structure\n- [ ] Drag any card onto a folder or breadcrumb to organize it\n- [ ] Press Ctrl+K to jump anywhere fast`,
+      content: `# Welcome to OmniVault\n\nEverything you write, edit, move, or delete **syncs automatically** with Cloudflare KV across all your devices.`,
       type: 'note',
       category: 'Documents & Notes',
       folderId: folderWorkId,
@@ -363,17 +374,42 @@ function mergeVersions(a: ItemVersion[] = [], b: ItemVersion[] = []): ItemVersio
 }
 
 /**
- * Non-destructive item-by-item & folder-by-folder merge between local and cloud states.
- * Guarantees that prompts created on any device are NEVER overwritten or lost.
+ * Compute a lightweight structural signature so background polling only updates React
+ * state when actual items, folders, or tombstones changed (zero flicker while typing).
+ */
+export function computeDataSignature(state: WorkspaceState): string {
+  const itemPart = [...(state.items || [])]
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .map(
+      (i) =>
+        `${i.id}:${i.updatedAt}:${i.trashed ? 1 : 0}:${i.folderId || ''}:${i.starred ? 1 : 0}:${i.pinned ? 1 : 0}:${i.title.length}:${i.content.length}`
+    )
+    .join('|');
+  const folderPart = [...(state.folders || [])]
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .map((f) => `${f.id}:${f.updatedAt || f.createdAt}:${f.parentId || ''}:${f.name}:${f.color}:${f.icon || ''}`)
+    .join('|');
+  const delItems = Object.keys(state.deletedItemIds || {}).sort().join(',');
+  const delFolders = Object.keys(state.deletedFolderIds || {}).sort().join(',');
+  return `${itemPart}##${folderPart}##${delItems}##${delFolders}`;
+}
+
+/**
+ * Non-destructive two-way merge between local and cloud states with STRICT delete tombstones.
+ * - Permanent deletes (deletedItemIds / deletedFolderIds) ALWAYS win across devices regardless of clock skew.
+ * - Edits, moves, renames, trash, and restore pick the newest `updatedAt` per item/folder.
+ * - New items/folders created on either device are always preserved.
  */
 export function mergeWorkspaceStates(
   local: WorkspaceState,
   cloud: WorkspaceState
-): { merged: WorkspaceState; localHadUniqueData: boolean } {
+): { merged: WorkspaceState; localHadUniqueData: boolean; remoteChangedLocal: boolean } {
   const deletedItemIds: Record<string, number> = {
     ...(cloud.deletedItemIds || {}),
   };
+  let localHadUniqueData = false;
   for (const [id, ts] of Object.entries(local.deletedItemIds || {})) {
+    if (!deletedItemIds[id]) localHadUniqueData = true;
     deletedItemIds[id] = Math.max(deletedItemIds[id] || 0, ts);
   }
 
@@ -381,24 +417,21 @@ export function mergeWorkspaceStates(
     ...(cloud.deletedFolderIds || {}),
   };
   for (const [id, ts] of Object.entries(local.deletedFolderIds || {})) {
+    if (!deletedFolderIds[id]) localHadUniqueData = true;
     deletedFolderIds[id] = Math.max(deletedFolderIds[id] || 0, ts);
   }
 
-  // Merge folders by ID
+  // Merge folders by ID (tombstoned folders are ALWAYS deleted everywhere)
   const folderMap = new Map<string, VaultFolder>();
   for (const f of cloud.folders || []) {
-    const delTs = deletedFolderIds[f.id] || 0;
-    const fTs = f.updatedAt || f.createdAt || 0;
-    if (delTs > fTs) continue;
+    if (deletedFolderIds[f.id]) continue;
     folderMap.set(f.id, f);
   }
 
-  let localHadUniqueData = false;
   for (const f of local.folders || []) {
-    const delTs = deletedFolderIds[f.id] || 0;
-    const fTs = f.updatedAt || f.createdAt || 0;
-    if (delTs > fTs) continue;
+    if (deletedFolderIds[f.id]) continue;
     const existing = folderMap.get(f.id);
+    const fTs = f.updatedAt || f.createdAt || 0;
     if (!existing) {
       folderMap.set(f.id, f);
       localHadUniqueData = true;
@@ -411,17 +444,15 @@ export function mergeWorkspaceStates(
     }
   }
 
-  // Merge items by ID
+  // Merge items by ID (tombstoned items are ALWAYS deleted everywhere)
   const itemMap = new Map<string, VaultItem>();
   for (const it of cloud.items || []) {
-    const delTs = deletedItemIds[it.id] || 0;
-    if (delTs > (it.updatedAt || it.createdAt || 0)) continue;
+    if (deletedItemIds[it.id]) continue;
     itemMap.set(it.id, it);
   }
 
   for (const it of local.items || []) {
-    const delTs = deletedItemIds[it.id] || 0;
-    if (delTs > (it.updatedAt || it.createdAt || 0)) continue;
+    if (deletedItemIds[it.id]) continue;
     const existing = itemMap.get(it.id);
     if (!existing) {
       itemMap.set(it.id, it);
@@ -439,7 +470,6 @@ export function mergeWorkspaceStates(
     }
   }
 
-  // Keep user's local UI preferences (theme, viewMode, activeNav) if local is valid
   const prefs = local.prefs || cloud.prefs;
   const merged: WorkspaceState = {
     version: 4,
@@ -448,10 +478,11 @@ export function mergeWorkspaceStates(
     prefs,
     deletedItemIds,
     deletedFolderIds,
-    lastSyncedAt: Math.max(local.lastSyncedAt || 0, cloud.lastSyncedAt || 0, Date.now()),
+    lastSyncedAt: Math.max(local.lastSyncedAt || 0, cloud.lastSyncedAt || 0),
   };
 
-  return { merged, localHadUniqueData };
+  const remoteChangedLocal = computeDataSignature(local) !== computeDataSignature(merged);
+  return { merged, localHadUniqueData, remoteChangedLocal };
 }
 
 function openDB(): Promise<IDBDatabase> {
@@ -533,8 +564,7 @@ export async function loadWorkspaceState(): Promise<WorkspaceState> {
     const bytes = new TextEncoder().encode(JSON.stringify(merged)).length;
     await saveLocalOnly(merged);
     if (localHadUniqueData) {
-      // Push merged state back so Cloudflare receives any offline/local prompts
-      scheduleCloudPush(merged);
+      scheduleCloudPush(merged, true);
     } else {
       emitSyncInfo({
         status: 'synced',
@@ -563,8 +593,7 @@ export async function loadWorkspaceState(): Promise<WorkspaceState> {
   if (local) {
     const bytes = new TextEncoder().encode(JSON.stringify(local)).length;
     if (cloudRes.reachable && !cloudRes.found) {
-      // Cloud vault is empty; upload local state cleanly
-      scheduleCloudPush(local);
+      scheduleCloudPush(local, true);
     } else {
       emitSyncInfo({
         status: typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'error',
@@ -578,14 +607,11 @@ export async function loadWorkspaceState(): Promise<WorkspaceState> {
     return local;
   }
 
-  // Neither local nor cloud has data
   const starter = createStarterState();
   await saveLocalOnly(starter);
   if (cloudRes.reachable && !cloudRes.found) {
-    // Only seed cloud when Cloudflare explicitly confirmed vault does not exist
-    scheduleCloudPush(starter);
+    scheduleCloudPush(starter, true);
   } else {
-    // NEVER overwrite an unreachable cloud vault with starter items!
     emitSyncInfo({
       status: 'offline',
       lastError: cloudRes.error || 'Cloudflare unreachable — starter mode only',
@@ -598,12 +624,12 @@ export async function loadWorkspaceState(): Promise<WorkspaceState> {
 
 export async function saveWorkspaceState(
   state: WorkspaceState,
-  options?: { skipCloud?: boolean }
+  options?: { skipCloud?: boolean; immediate?: boolean }
 ): Promise<void> {
   await saveLocalOnly(state);
 
   if (!options?.skipCloud) {
-    scheduleCloudPush(state);
+    scheduleCloudPush(state, Boolean(options?.immediate));
   }
 }
 
