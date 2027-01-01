@@ -163,6 +163,12 @@ export function HeaderBar({
             type="text"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                if (searchQuery) onSearchChange('');
+                else searchInputRef.current?.blur();
+              }
+            }}
             placeholder="Search Drive prompts, notes, tags… (press /)"
             className="field-input w-full rounded-lg pl-9 pr-16 py-1.5 text-[13.5px]"
           />
@@ -188,8 +194,16 @@ export function HeaderBar({
         </div>
       </div>
 
-      {/* Right: Cloudflare Status Pill + View Switch + New Menu */}
+      {/* Right: Hub Link + Cloudflare Status Pill + View Switch + New Menu */}
       <div className="flex items-center gap-2 shrink-0">
+        <a
+          href="https://my-website-profiles.vercel.app"
+          title="Return to Profiles Hub"
+          aria-label="Return to Profiles Hub"
+          className="btn-ghost inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[12px] font-medium"
+        >
+          ← <span className="hidden xl:inline">Hub</span>
+        </a>
         <button
           type="button"
           onClick={onSyncNow}
