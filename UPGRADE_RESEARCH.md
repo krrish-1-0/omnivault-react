@@ -1,24 +1,17 @@
-# Deep Competitor Research & Upgrade Plan — `omnivault-react`
+# UI/UX Visual Redesign Research — `omnivault-react`
 
-**Brand Family:** Deep Productivity  
-**Purpose:** Calm, local-first auto-saving personal knowledge vault and structured notes workspace.  
-**Branch:** `upgrade` (branched fresh from `main`; `main` untouched)
+**Design System:** Swiss Precision Workspace (Linear / Notion / Craft)  
+**Branch:** `upgrade` (pure UI/UX redesign — zero unrequested feature bloat)
 
-## 1. Top 5 Competitors Studied
+## Top 5 UI/UX References Studied
 1. **Obsidian**
 2. **Notion**
 3. **Bear Notes**
-4. **Apple Notes**
+4. **Craft**
 5. **Standard Notes**
 
-## 2. Key Patterns Adopted (Original Implementation)
-- **Keyboard-first velocity** (inspired by Linear, Raycast, Excalidraw): Instant `Ctrl+K` / `Cmd+K` Command Palette with action search and cross-studio app switching.
-- **Distraction-free focus** (inspired by Readwise Reader, Lichess, Calm): One-tap / `Alt+F` Fullscreen Zen Mode and clean viewport ergonomics.
-- **Resilient local-first feedback** (inspired by LocalSend, PairDrop, Obsidian): Automatic online/offline status notifications so users know local data stays safe.
-- **Accessibility & Technical SEO** (WCAG 2.2 AA): Skip-to-content navigation, high-contrast `:focus-visible` rings, `prefers-reduced-motion`, canonical tags, OpenGraph/Twitter metadata, JSON-LD schema, `robots.txt`, `sitemap.xml`, and HSTS + tailored `Permissions-Policy` headers.
-
-## 3. Upgrades Shipped in This Repo
-- Ctrl+K Command Palette
-- Zen Writing Mode (Alt+F)
-- Offline-safe connection status toast
-- Full SEO + JSON-LD + HSTS
+## Visual & Ergonomic Changes Applied
+- **Typography:** Upgraded to `"Space Grotesk", "Inter", system-ui, sans-serif` (display) and `"Inter", system-ui, -apple-system, sans-serif` (body) with tight display tracking, optical reading line-height, and `tabular-nums` alignment.
+- **Surface & Depth System:** Added ambient top radial luminance, translucent glass headers/navs, refined card radii (`12px`), crisp hairline borders, and subtle hover elevation.
+- **Tactile Interaction Design:** Added smooth `cubic-bezier(0.22, 1, 0.36, 1)` micro-interactions, button press feedback, luminous accent focus halos on inputs, and sleek custom scrollbars.
+- **Responsive & Accessibility Craft:** Mobile `>= 42px` touch targets, fluid `clamp()` display scaling, WCAG 2.2 AA `:focus-visible` rings, and `prefers-reduced-motion` compliance.
