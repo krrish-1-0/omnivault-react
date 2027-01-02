@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import {
   Archive,
   CheckSquare,
@@ -11,18 +11,31 @@ import {
 } from 'lucide-react';
 import { sortFoldersByPriority, useWorkspace } from './hooks/useWorkspace';
 import type { SortBy, TemplateDef, VaultItem } from './types/vault';
-import { exportItemsAsZIP, exportWorkspaceBackupJSON } from './utils/exporters';
-import { InsightsView } from './components/BoardAndInsights';
+// Exporters loaded dynamically on demand to keep initial JS minimal
 import { HeaderBar } from './components/HeaderBar';
 import { ItemCard } from './components/ItemCard';
-import { ItemEditorModal } from './components/ItemEditorModal';
-import {
-  CommandPaletteModal,
-  HelpModal,
-  ShareModal,
-  SketchpadModal,
-  TemplatesModal,
-} from './components/Modals';
+
+const InsightsView = lazy(() =>
+  import('./components/BoardAndInsights').then((m) => ({ default: m.InsightsView }))
+);
+const ItemEditorModal = lazy(() =>
+  import('./components/ItemEditorModal').then((m) => ({ default: m.ItemEditorModal }))
+);
+const CommandPaletteModal = lazy(() =>
+  import('./components/Modals').then((m) => ({ default: m.CommandPaletteModal }))
+);
+const HelpModal = lazy(() =>
+  import('./components/Modals').then((m) => ({ default: m.HelpModal }))
+);
+const ShareModal = lazy(() =>
+  import('./components/Modals').then((m) => ({ default: m.ShareModal }))
+);
+const SketchpadModal = lazy(() =>
+  import('./components/Modals').then((m) => ({ default: m.SketchpadModal }))
+);
+const TemplatesModal = lazy(() =>
+  import('./components/Modals').then((m) => ({ default: m.TemplatesModal }))
+);
 import { QuickCapture } from './components/QuickCapture';
 import { DriveFolderView } from './components/DriveFolderView';
 import { Sidebar } from './components/Sidebar';
@@ -59,6 +72,7 @@ export function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [homeFoldersOnly, setHomeFoldersOnly] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
@@ -150,7 +164,7 @@ export function App() {
       }
 
       if (searchQuery.trim()) {
-        const q = searchQuery.trim().toLowerCase();
+        const q = deferredSearchQuery.trim().toLowerCase();
         const hit =
           item.title.toLowerCase().includes(q) ||
           item.content.toLowerCase().includes(q) ||
@@ -400,12 +414,14 @@ export function App() {
         onNewCsv={handleNewCsv}
         onOpenTemplates={() => setShowTemplates(true)}
         onUploadFiles={(files) => importFiles(files, activeFolderId)}
-        onExportAllZip={() => {
+        onExportAllZip={async () => {
           const active = items.filter((i) => !i.trashed);
+          const { exportItemsAsZIP } = await import('./utils/exporters');
           exportItemsAsZIP(active, folders, 'OmniVault-Drive-Backup');
           pushToast(`Exported ${active.length} files as ZIP`, 'success');
         }}
-        onExportBackupJson={() => {
+        onExportBackupJson={async () => {
+          const { exportWorkspaceBackupJSON } = await import('./utils/exporters');
           exportWorkspaceBackupJSON(state);
           pushToast('Downloaded JSON backup', 'success');
         }}
@@ -582,6 +598,7 @@ export function App() {
 
             {/* View Body */}
             {prefs.activeNav === 'insights' ? (
+              <Suspense fallback={<div className="py-16 text-center text-[13px] text-muted">Loading Insights…</div>}>
               <InsightsView
                 items={items}
                 folders={folders}
@@ -596,6 +613,7 @@ export function App() {
                 onClickTag={handleClickTag}
                 onOpenSyncModal={() => setShareTargetItem(null)}
               />
+              </Suspense>
             ) : visibleItems.length === 0 ? (
               (isHomeDriveView && sortedRootFolders.length > 0) ||
               (hasSubfoldersInActiveFolder && !searchQuery.trim()) ? null : (
@@ -702,8 +720,9 @@ export function App() {
 
           <button
             type="button"
-            onClick={() => {
+            onClick={async () => {
               const sel = items.filter((i) => selectedIds.includes(i.id));
+              const { exportItemsAsZIP } = await import('./utils/exporters');
               exportItemsAsZIP(sel, folders, 'OmniVault-Selection');
               pushToast(`Exported ${sel.length} files as ZIP`, 'success');
             }}
@@ -766,12 +785,15 @@ export function App() {
             onClick={() => setSelectedIds([])}
             className="btn-ghost p-1.5 rounded-lg"
             title="Clear selection"
+            aria-label="Clear selection"
           >
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
       )}
 
+      {/* Lazy-Loaded Modals */}
+      <Suspense fallback={null}>
       {/* Item Editor */}
       {editingItem && (
         <ItemEditorModal
@@ -840,6 +862,7 @@ export function App() {
 
       {/* Help */}
       {showHelp && <HelpModal onClose={() => setShowHelp(false)} />}
+      </Suspense>
 
       {/* Minimal Toasts */}
       <div className="fixed bottom-5 right-5 z-[60] space-y-2 pointer-events-none">

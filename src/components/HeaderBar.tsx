@@ -134,6 +134,7 @@ export function HeaderBar({
           type="button"
           onClick={onToggleSidebarCollapsed}
           title={sidebarCollapsed ? 'Show sidebar (Ctrl+\\)' : 'Hide sidebar (Ctrl+\\)'}
+          aria-label={sidebarCollapsed ? 'Show sidebar' : 'Hide sidebar'}
           className="hidden lg:inline-flex btn-ghost p-1.5 -ml-1.5 rounded-lg"
         >
           {sidebarCollapsed ? (
@@ -170,6 +171,7 @@ export function HeaderBar({
               }
             }}
             placeholder="Search Drive prompts, notes, tags… (press /)"
+            aria-label="Search Drive prompts, notes, and tags"
             className="field-input w-full rounded-lg pl-9 pr-16 py-1.5 text-[13.5px]"
           />
           {searchQuery ? (
@@ -227,6 +229,8 @@ export function HeaderBar({
               type="button"
               onClick={() => onViewModeChange('grid')}
               title="Grid view"
+              aria-label="Grid view"
+              aria-pressed={viewMode === 'grid'}
               className={`p-1.5 rounded-md transition ${
                 viewMode === 'grid'
                   ? 'bg-surface text-primary shadow-sm'
@@ -239,6 +243,8 @@ export function HeaderBar({
               type="button"
               onClick={() => onViewModeChange('list')}
               title="List view"
+              aria-label="List view"
+              aria-pressed={viewMode === 'list'}
               className={`p-1.5 rounded-md transition ${
                 viewMode === 'list'
                   ? 'bg-surface text-primary shadow-sm'

@@ -3,16 +3,45 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#101114" />
+    <meta name="theme-color" content="#0d0e11" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="OmniVault" />
-    <title>OmniVault — Calm Auto-Saving Workspace</title>
+    <title>OmniVault — Calm Auto-Saving Prompt &amp; Knowledge Drive</title>
+    <meta
+      name="description"
+      content="OmniVault — Calm, high-contrast auto-saving workspace with editorial notes, AI prompt library, CSV editor, sketchpad, Cloudflare KV cloud sync, and ZIP/JSON export."
+    />
+    <link rel="canonical" href="https://omnivault-react.vercel.app/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://omnivault-react.vercel.app/" />
+    <meta property="og:title" content="OmniVault — Calm Auto-Saving Prompt &amp; Knowledge Drive" />
+    <meta
+      property="og:description"
+      content="Calm, high-contrast auto-saving workspace with editorial notes, AI prompt library, CSV editor, sketchpad, Cloudflare KV sync, and ZIP/JSON export."
+    />
+    <meta property="og:image" content="https://omnivault-react.vercel.app/og-card.svg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="OmniVault — Calm Auto-Saving Prompt &amp; Knowledge Drive" />
+    <meta
+      name="twitter:description"
+      content="Local-first IndexedDB + Cloudflare KV workspace for AI prompts, notes, CSV sheets, and files."
+    />
+    <meta name="twitter:image" content="https://omnivault-react.vercel.app/og-card.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap"
       rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=optional"
+      media="print"
+      onload="this.media='all'"
     />
+    <noscript>
+      <link
+        rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=optional"
+      />
+    </noscript>
     <script>
       (function () {
         try {
@@ -23,18 +52,17 @@
               document.documentElement.classList.remove('dark');
               document.documentElement.classList.add('light');
               var meta = document.querySelector('meta[name="theme-color"]');
-              if (meta) meta.setAttribute('content', '#f5f6f8');
+              if (meta) meta.setAttribute('content', '#f6f5f0');
             }
           }
         } catch (e) {}
       })();
     </script>
-      <meta name="description" content="OmniVault — Calm, high-contrast auto-saving workspace with editorial notes, CSV editor, sketchpad, board, cloud sync, and 10-format export." />
-    <meta property="og:type" content="website" />
-    <meta property="og:title" content="OmniVault — Calm Auto-Saving Workspace" />
-    <meta property="og:description" content="OmniVault — Calm, high-contrast auto-saving workspace with editorial notes, CSV editor, sketchpad, board, cloud sync, and 10-format export." />
-    <meta name="twitter:card" content="summary" />
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230e1116'/%3E%3Ctext x='32' y='40' text-anchor='middle' font-family='sans-serif' font-weight='700' font-size='24' fill='%23f8fafc'%3EOV%3C/text%3E%3C/svg%3E" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230d0e11'/%3E%3Crect x='4' y='4' width='56' height='56' rx='11' fill='none' stroke='%23f59e0b' stroke-width='3'/%3E%3Ctext x='32' y='41' text-anchor='middle' font-family='sans-serif' font-weight='800' font-size='23' fill='%23f59e0b'%3EOV%3C/text%3E%3C/svg%3E"
+    />
   </head>
   <body class="bg-app text-primary min-h-[100dvh] antialiased">
     <div id="root"></div>

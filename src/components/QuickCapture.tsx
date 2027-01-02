@@ -89,6 +89,7 @@ export function QuickCapture({
           value={searchQuery}
           onChange={(e) => onSearchChange(e.target.value)}
           placeholder="Search Drive prompts, notes, tags…"
+          aria-label="Search Drive prompts, notes, and tags"
           className="field-input w-full rounded-xl pl-10 pr-9 py-2.5 text-sm"
         />
         {searchQuery && (
@@ -118,6 +119,7 @@ export function QuickCapture({
             value={text}
             onChange={(e) => setText(e.target.value)}
             placeholder="Quick capture a prompt, paste a link, or type - [ ] task… (Enter to auto-save)"
+            aria-label="Quick capture a prompt, link, or task"
             className="flex-1 min-w-0 bg-transparent py-1.5 text-[14px] text-primary placeholder:text-muted focus:outline-none"
           />
 
@@ -126,6 +128,7 @@ export function QuickCapture({
               type="button"
               onClick={toggleVoice}
               title={listening ? 'Stop dictation' : 'Voice dictation'}
+              aria-label={listening ? 'Stop voice dictation' : 'Start voice dictation'}
               className={`btn-ghost p-2 rounded-lg ${
                 listening ? 'text-rose-400 bg-rose-500/12' : ''
               }`}
@@ -137,6 +140,7 @@ export function QuickCapture({
               type="button"
               onClick={() => fileRef.current?.click()}
               title="Upload files"
+              aria-label="Upload files"
               className="btn-ghost p-2 rounded-lg hidden sm:inline-flex"
             >
               <Upload className="w-4 h-4" />
@@ -158,6 +162,7 @@ export function QuickCapture({
               type="button"
               onClick={onOpenSketchpad}
               title="Open sketchpad"
+              aria-label="Open sketchpad"
               className="btn-ghost p-2 rounded-lg hidden sm:inline-flex"
             >
               <PenTool className="w-4 h-4" />
@@ -167,6 +172,7 @@ export function QuickCapture({
               type="button"
               onClick={onOpenTemplates}
               title="Templates"
+              aria-label="Browse templates"
               className="btn-ghost p-2 rounded-lg hidden sm:inline-flex"
             >
               <LayoutTemplate className="w-4 h-4" />
