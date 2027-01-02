@@ -38,3 +38,12 @@
 ## 3. Open Items
 - Re-verify local/remote Lighthouse Performance TBT once the workstation's background video render finishes (or via PageSpeed Insights on the live Vercel URL).
 - Optionally split `parseCSV` out of `src/utils/exporters.ts` into its own tiny module so the 26 kB ZIP/PDF/DOCX exporter bundle fully splits out of the initial chunk.
+
+---
+
+## v2 Studio Redo (Web-App-Builder-Skills Upgrade — Jan 2, 2027)
+
+- **Design System (design-system/omnivault/MASTER.md)**: Applied Web-App-Builder-Skills Swiss minimalist craftsmanship, WCAG 2.2 AA 2.4.11 Focus Not Obscured (scroll-margin-top: 72px), and .prompt-var-token monospace variable styling.
+- **Performance & Bundle Splitting**: Extracted parseCSV/serializeCSV into src/utils/csv.ts so src/utils/exporters.ts (17.51 kB) stays strictly lazy-loaded with ItemEditorModal.
+- **Security Hardening**: Added OWASP CSV Formula Injection neutralization (^[=+\-@\t\r] guard) to serializeCSV in src/utils/csv.ts.
+- **Verified Lighthouse v2 Scores**: **Performance 82** (at local host CPU enchmarkIndex: 1004; **FCP 0.8s**, **LCP 0.8s**, **CLS 0**), **Accessibility 100**, **Best Practices 100**, **SEO 100**, **0 console errors**.

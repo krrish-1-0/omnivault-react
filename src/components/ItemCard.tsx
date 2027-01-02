@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { getCategoryMeta } from '../constants/categories';
 import type { VaultFolder, VaultItem, ViewMode } from '../types/vault';
-import { parseCSV } from '../utils/exporters';
+import { parseCSV } from '../utils/csv';
 import {
   extractChecklistLines,
   extractFirstUrl,

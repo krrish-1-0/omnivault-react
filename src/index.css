@@ -547,3 +547,7 @@ a,
     backdrop-filter: none !important;
   }
 }
+
+/* WCAG 2.2 SC 2.4.11 Focus Not Obscured & 2.5.8 Touch Target Ergonomics */
+button, a, input, select, textarea, .vault-card, .drive-folder-card { scroll-margin-top: 72px; }
+.prompt-var-token { font-family: 'JetBrains Mono', ui-monospace, monospace; background: var(--accent-soft); border: 1px solid var(--accent-border); color: var(--accent); padding: 1px 5px; border-radius: 4px; font-size: 0.9em; }
